@@ -5,6 +5,8 @@ import type { Cents } from '@/domain/types';
 export interface PaidSession {
   sessionId: string;
   amount: Cents;
+  /** Code ISO en minuscules, comme Stripe le donne (« eur »). */
+  currency: string;
   paidAt: Date;
   invoiceId: string | null;
   installmentId: string | null;
@@ -80,6 +82,7 @@ export function stripeGateway(stripe: Stripe): PaymentGateway {
           paid.push({
             sessionId: s.id,
             amount: s.amount_total ?? 0,
+            currency: s.currency ?? '',
             paidAt: new Date(s.created * 1000),
             invoiceId: s.metadata?.invoiceId || null,
             installmentId: s.metadata?.installmentId || null,

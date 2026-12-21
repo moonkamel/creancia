@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildSchedule, evaluateProposal } from '@/domain/plan';
 import { BLOCK_LABELS } from '@/domain/reminder-rules';
@@ -134,9 +134,11 @@ export async function reportDispute(
     try {
       saved.push(await saveUpload(s.organisationId, f));
     } catch (e) {
+      await Promise.all(saved.map((f) => rm(f.path, { force: true }).catch(() => undefined)));
       return { ok: false, error: (e as Error).message };
     }
   }
+  const dropSaved = () => Promise.all(saved.map((f) => rm(f.path, { force: true }).catch(() => undefined)));
   const created = await withInvoiceLock(invoiceId, async () => {
     if (await prisma.dispute.findFirst({ where: { invoiceId, status: 'OUVERT' } })) return false;
     // Relue sous le verrou : un dossier envoyé pendant que le client remplissait le formulaire compte.
@@ -157,8 +159,14 @@ export async function reportDispute(
     });
     await prisma.invoice.update({ where: { id: invoiceId }, data: { contested: true } });
     return { openProcedure };
+  }).catch(async (e) => {
+    await dropSaved();
+    throw e;
   });
-  if (!created) return { ok: false, error: "Vous avez déjà signalé un problème sur cette facture : l'entreprise reviendra vers vous." };
+  if (!created) {
+    await dropSaved();
+    return { ok: false, error: "Vous avez déjà signalé un problème sur cette facture : l'entreprise reviendra vers vous." };
+  }
   await cancelPending(invoiceId, BLOCK_LABELS.LITIGE);
   await recordAudit(s.organisationId, ACTOR, 'debiteur.litige', { invoiceId, motif: reason, pieces: saved.length, le: today });
   const boss = bossEmail(s);
@@ -189,6 +197,11 @@ export type DebtorAction = 'PDF' | 'PAIEMENT' | 'ECHEANCIER' | 'LITIGE';
  * que les filtres anti-spam déclenchent seuls).
  */
 export async function recordDebtorProof(invoiceId: string, action: DebtorAction, now: Date = new Date()): Promise<void> {
+  // Sous le verrou de la facture : deux clics simultanés ne créent qu'une preuve.
+  await withInvoiceLock(invoiceId, () => writeDebtorProof(invoiceId, action, now));
+}
+
+async function writeDebtorProof(invoiceId: string, action: DebtorAction, now: Date): Promise<void> {
   const exists = await prisma.proofPiece.findFirst({ where: { invoiceId, type: 'PREUVE_RECEPTION', source: 'DEBITEUR' } });
   if (exists) return;
   const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });

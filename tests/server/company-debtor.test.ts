@@ -155,6 +155,14 @@ describe('suivi des échéanciers', () => {
     expect(await pendingMessages(invoice.id)).toBe(1);
   });
 
+  it('facture contestée pendant l’échéancier : pas de rupture tant que le litige est ouvert', async () => {
+    const { invoice } = await acceptedPlan();
+    await prisma.invoice.update({ where: { id: invoice.id }, data: { contested: true } });
+    expect(await checkPlans('2026-11-26', transport)).toBe(0);
+    expect((await prisma.paymentPlan.findFirstOrThrow({ where: { invoiceId: invoice.id } })).status).toBe('ACCEPTE');
+    expect(toBoss()).toHaveLength(0);
+  });
+
   it("un paiement partiel pendant l'échéancier n'empêche pas la reprise après rupture", async () => {
     const { invoice } = await acceptedPlan();
     await prisma.payment.create({ data: { invoiceId: invoice.id, date: '2026-11-20', amount: 30000, source: 'MANUEL' } });

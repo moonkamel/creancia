@@ -9,6 +9,7 @@ function sessionOf(event: Stripe.Event) {
   return {
     sessionId: s.id,
     amount: s.amount_total ?? 0,
+    currency: s.currency ?? '',
     paidAt: new Date(event.created * 1000),
     invoiceId: s.metadata?.invoiceId || null,
     installmentId: s.metadata?.installmentId || null,

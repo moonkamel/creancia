@@ -34,8 +34,8 @@ async function setup() {
   return { org, invoice, pending };
 }
 
-const paid = (invoiceId: string | null, sessionId = 'cs_1', amount = 30000) => ({
-  sessionId, amount, paidAt: new Date('2026-11-15T10:00:00Z'), invoiceId, installmentId: null,
+const paid = (invoiceId: string | null, sessionId = 'cs_1', amount = 30000, currency = 'eur') => ({
+  sessionId, amount, currency, paidAt: new Date('2026-11-15T10:00:00Z'), invoiceId, installmentId: null,
 });
 
 beforeEach(async () => {
@@ -61,6 +61,13 @@ describe('recordStripePayment', () => {
     const r = await runReminderTick({ today: '2026-11-16', now: new Date('2026-11-16T09:00:00+01:00'), transport, draft: null });
     expect(r.sent + r.planned).toBe(0);
     expect(sent.filter((m) => m.to === 'compta@dupont.fr')).toHaveLength(0);
+  });
+
+  it('paiement dans une autre devise que l’euro : ignoré et journalisé', async () => {
+    const { invoice } = await setup();
+    expect(await recordStripePayment('acct_1', paid(invoice.id, 'cs_usd', 30000, 'usd'), transport)).toBe('IGNORE');
+    expect(await prisma.payment.count()).toBe(0);
+    expect(await prisma.auditEvent.count({ where: { action: 'stripe.paiement_ignore' } })).toBe(1);
   });
 
   it("métadonnées d'une autre entreprise ignorées", async () => {
@@ -103,7 +110,7 @@ describe('POST /api/stripe/webhook', () => {
   const post = (payload: string, signature = stripe.webhooks.generateTestHeaderString({ payload, secret: SECRET })) =>
     POST(new Request('http://localhost/api/stripe/webhook', { method: 'POST', body: payload, headers: { 'stripe-signature': signature } }));
   const session = (invoiceId: string, payment_status: string, id = 'cs_web') => ({
-    id, object: 'checkout.session', amount_total: 90000, created: 1_790_000_000, status: 'complete', payment_status, metadata: { invoiceId, installmentId: '' },
+    id, object: 'checkout.session', amount_total: 90000, currency: 'eur', created: 1_790_000_000, status: 'complete', payment_status, metadata: { invoiceId, installmentId: '' },
   });
 
   it('événement signé : 200 et paiement créé', async () => {

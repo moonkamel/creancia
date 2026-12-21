@@ -454,7 +454,7 @@ describe('synchronisation Stripe avant envoi', () => {
   it('session payée trouvée par la synchronisation : le message du jour est annulé avant envoi', async () => {
     const { invoice } = await stripeOrg();
     await stripeTick('2026-09-25');
-    sessions = [{ sessionId: 'cs_sync', amount: 480000, paidAt: new Date('2026-09-25T18:00:00Z'), invoiceId: invoice.id, installmentId: null }];
+    sessions = [{ sessionId: 'cs_sync', amount: 480000, currency: 'eur', paidAt: new Date('2026-09-25T18:00:00Z'), invoiceId: invoice.id, installmentId: null }];
     sent = [];
     const r = await stripeTick('2026-09-26');
     expect(r.sent).toBe(0);

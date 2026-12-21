@@ -85,6 +85,8 @@ export async function checkPlans(today: ISODate, transport: MailTransport = getT
     const paid = totalPaid(s);
     const progress = planProgress({ installments: plan.installments, paidSinceStart: paid - plan.paidAtStart, today });
     if (progress === 'EN_COURS') continue;
+    // Litige ouvert : le client conteste devoir la somme, on ne rompt pas l'échéancier tant qu'il n'est pas tranché.
+    if (progress === 'ROMPU' && s.contested) continue;
     const { count } = await prisma.paymentPlan.updateMany({ where: { id: plan.id, status: 'ACCEPTE' }, data: { status: progress } });
     if (count === 0) continue;
     if (progress === 'TERMINE') {

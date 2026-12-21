@@ -22,8 +22,9 @@ export async function recordStripePayment(accountId: string, s: PaidSession, tra
   // Vente faite hors Créancia sur le même compte Stripe : rien à voir, rien à journaliser.
   if (!s.invoiceId) return 'IGNORE';
   const invoice = await prisma.invoice.findFirst({ where: { id: s.invoiceId, organisationId: org.id } });
-  if (!invoice || s.amount <= 0) {
-    await recordAudit(org.id, ACTOR, 'stripe.paiement_ignore', { session: s.sessionId, facture: s.invoiceId });
+  // Les factures sont en euros : un montant dans une autre devise ne peut pas être déduit tel quel.
+  if (!invoice || s.amount <= 0 || s.currency !== 'eur') {
+    await recordAudit(org.id, ACTOR, 'stripe.paiement_ignore', { session: s.sessionId, facture: s.invoiceId, devise: s.currency });
     return 'IGNORE';
   }
   try {

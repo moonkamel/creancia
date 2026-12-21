@@ -32,7 +32,7 @@ function fakeStripe(pages: Array<{ data: unknown[]; has_more: boolean }> = []) {
 }
 
 const session = (id: string, paid: boolean, created: number, meta: Record<string, string> = { invoiceId: 'inv_1', installmentId: '' }) => ({
-  id, amount_total: 30000, created, status: 'complete', payment_status: paid ? 'paid' : 'unpaid', metadata: meta,
+  id, amount_total: 30000, currency: 'eur', created, status: 'complete', payment_status: paid ? 'paid' : 'unpaid', metadata: meta,
 });
 
 describe('stripeGateway', () => {
@@ -67,9 +67,9 @@ describe('stripeGateway', () => {
     const since = new Date('2026-09-01T00:00:00Z');
     const r = await stripeGateway(stripe).listPaidSessions('acct_1', since);
     expect(r).toEqual([
-      { sessionId: 'cs_a', amount: 30000, paidAt: new Date(1_790_000_000_000), invoiceId: 'inv_1', installmentId: null },
-      { sessionId: 'cs_c', amount: 30000, paidAt: new Date(1_790_000_200_000), invoiceId: 'inv_2', installmentId: 'ins_1' },
-      { sessionId: 'cs_d', amount: 30000, paidAt: new Date(1000), invoiceId: null, installmentId: null },
+      { sessionId: 'cs_a', amount: 30000, currency: 'eur', paidAt: new Date(1_790_000_000_000), invoiceId: 'inv_1', installmentId: null },
+      { sessionId: 'cs_c', amount: 30000, currency: 'eur', paidAt: new Date(1_790_000_200_000), invoiceId: 'inv_2', installmentId: 'ins_1' },
+      { sessionId: 'cs_d', amount: 30000, currency: 'eur', paidAt: new Date(1000), invoiceId: null, installmentId: null },
     ]);
     expect(calls).toHaveLength(2);
     expect(calls[0].params).toMatchObject({ created: { gte: Math.floor(since.getTime() / 1000) }, status: 'complete', limit: 100 });

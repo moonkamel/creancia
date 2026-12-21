@@ -125,7 +125,7 @@ describe('envoi du dossier au commissaire de justice', () => {
     await prisma.organisation.update({ where: { id: org.id }, data: { stripeAccountId: 'acct_test' } });
     await sendDossier(org.id, invoice.id, BOSS, opts);
     sent = [];
-    await recordStripePayment('acct_test', { sessionId: 'cs_1', amount: 100000, paidAt: NOW, invoiceId: invoice.id, installmentId: null }, transport);
+    await recordStripePayment('acct_test', { sessionId: 'cs_1', amount: 100000, currency: 'eur', paidAt: NOW, invoiceId: invoice.id, installmentId: null }, transport);
     const mail = sent.find((m) => m.to === BOSS);
     expect(mail?.text).toContain('Un dossier est chez votre commissaire de justice : prévenez-le de ce paiement.');
   });

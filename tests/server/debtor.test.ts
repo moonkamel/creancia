@@ -1,3 +1,5 @@
+import { readdir } from 'node:fs/promises';
+import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/server/db';
 import { getDebtorView } from '@/server/debtor/view';
@@ -151,6 +153,29 @@ describe('espace débiteur (serveur)', () => {
     const pieces = await prisma.proofPiece.findMany({ where: { type: 'PREUVE_RECEPTION' } });
     expect(pieces).toHaveLength(1);
     expect(pieces[0].source).toBe('DEBITEUR');
+  });
+
+  it('preuve de consultation : deux actions simultanées ne créent qu’une preuve', async () => {
+    const { invoice } = await setup();
+    await Promise.all([
+      recordDebtorProof(invoice.id, 'PDF', new Date('2026-11-15T09:00:00Z')),
+      recordDebtorProof(invoice.id, 'PAIEMENT', new Date('2026-11-15T09:00:00Z')),
+      recordDebtorProof(invoice.id, 'ECHEANCIER', new Date('2026-11-15T09:00:00Z')),
+    ]);
+    expect(await prisma.proofPiece.count({ where: { type: 'PREUVE_RECEPTION' } })).toBe(1);
+  });
+
+  it('litige en double : les pièces du second envoi ne restent pas sur le disque', async () => {
+    const { invoice } = await setup();
+    const dir = path.join(process.env.UPLOAD_DIR ?? './uploads/test', invoice.organisationId);
+    const pdf = () => new File([Buffer.from('%PDF-1.4 bon')], 'bon.pdf', { type: 'application/pdf' });
+    const results = await Promise.all([
+      reportDispute(invoice.id, { reason: 'NON_CONFORME', comment: '', files: [pdf()] }, TODAY, transport),
+      reportDispute(invoice.id, { reason: 'NON_CONFORME', comment: '', files: [pdf()] }, TODAY, transport),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    const kept = (await prisma.proofPiece.findMany({ where: { invoiceId: invoice.id, source: 'DEBITEUR', type: 'AUTRE' } })).map((p) => path.basename(p.filePath));
+    expect((await readdir(dir)).sort()).toEqual(kept.sort());
   });
 
   it('getDebtorView ne modifie rien et décrit la facture', async () => {
