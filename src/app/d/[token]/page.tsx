@@ -64,7 +64,11 @@ export default async function DebtorPage({
       <Head />
       {paiement === 'merci' && <p role="status" className="callout">Merci, votre paiement est en cours de traitement.</p>}
       <div className="card stack">
-        <h1>{v.state === 'SOLDEE' ? `Facture ${v.invoiceNumber} de ${v.orgName}` : `${v.clientName} doit ${formatEuros(v.totalDue)} à ${v.orgName}`}</h1>
+        <h1>
+          {v.state === 'SOLDEE' ? `Facture ${v.invoiceNumber} de ${v.orgName}` : (
+            <>{v.clientName} doit <span className="nowrap">{formatEuros(v.totalDue)}</span> à {v.orgName}</>
+          )}
+        </h1>
         <p className="muted">Facture {v.invoiceNumber} du {formatDate(v.issueDate)}, échéance le {formatDate(v.dueDate)}</p>
         {v.charges && (
           <dl className="breakdown">

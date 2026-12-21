@@ -52,7 +52,7 @@ describe('page de l’espace débiteur', () => {
     const before = await counts();
     const html = await render(tokenOf(invoice.id));
     expect(await counts()).toEqual(before);
-    expect(html).toContain('Dupont BTP doit 900,00 € à Atelier Vert');
+    expect(html.replace(/<[^>]+>/g, '')).toContain('Dupont BTP doit 900,00 € à Atelier Vert');
     expect(html).toContain('FR76 3000 6000 0112 3456 7890 189');
     expect(html).toContain('AGRIFRPP');
     expect(html).toContain('Proposer un échéancier');
