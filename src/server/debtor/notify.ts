@@ -3,14 +3,9 @@ import type { Cents, ISODate } from '@/domain/types';
 import type { MailTransport } from '@/server/mail/transport';
 import { debtorLink } from '@/server/tokens';
 
-export const DISPUTE_LABELS = {
-  NON_LIVRE: 'Non livré ou non réalisé',
-  NON_CONFORME: 'Non conforme à la commande',
-  DEJA_PAYE: 'Déjà payé',
-  MONTANT_ERRONE: 'Montant erroné',
-  AUTRE: 'Autre',
-} as const;
-export type DisputeReasonCode = keyof typeof DISPUTE_LABELS;
+import { DISPUTE_LABELS, type DisputeReasonCode } from '@/domain/dispute';
+
+export { DISPUTE_LABELS, type DisputeReasonCode };
 
 const appUrl = (path: string) => `${(process.env.AUTH_URL ?? 'http://localhost:3000').replace(/\/$/, '')}${path}`;
 const SIGN_OFF = "L'équipe Créancia";
