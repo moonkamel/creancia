@@ -72,5 +72,5 @@ export function getTransport(): MailTransport {
     // Les messages contiennent des liens de connexion : jamais en clair sur disque ou dans les journaux en production.
     throw new Error("Aucun transport d'e-mail configuré pour la production.");
   }
-  return fileTransport(path.join(process.env.UPLOAD_DIR ?? './uploads', 'mails'));
+  return fileTransport(path.resolve(process.env.UPLOAD_DIR ?? './uploads', 'mails'));
 }

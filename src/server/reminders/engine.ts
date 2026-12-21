@@ -1,3 +1,4 @@
+import { orgDir } from '@/server/storage';
 import { BOSS_ORDER } from '@/server/boss';
 import { withInvoiceLock } from '@/server/lock';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -227,7 +228,7 @@ export const MAX_ATTEMPTS = 3;
 async function saveAsProof(
   s: InvoiceState, messageId: string, kind: StepKind, to: string, c: { subject: string; text: string }, today: ISODate, now: Date,
 ) {
-  const dir = path.join(process.env.UPLOAD_DIR ?? './uploads', s.organisationId);
+  const dir = orgDir(s.organisationId);
   await mkdir(dir, { recursive: true });
   const filePath = path.join(dir, `relance-${messageId}.txt`);
   // La copie peut être transmise à un tiers (commissaire de justice) : le lien personnel du client y est masqué.

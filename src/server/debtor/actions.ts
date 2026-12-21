@@ -10,7 +10,7 @@ import { prisma } from '@/server/db';
 import { getTransport, type MailTransport } from '@/server/mail/transport';
 import type { PaymentGateway } from '@/server/payments/gateway';
 import { bossEmail, loadInvoiceState, outstandingOf, totalPaid, type InvoiceState } from '@/server/reminders/state';
-import { MAX_UPLOAD_BYTES, saveUpload } from '@/server/storage';
+import { MAX_UPLOAD_BYTES, orgDir, saveUpload } from '@/server/storage';
 import { DISPUTE_LABELS, notifyBossDispute, notifyBossDisputeDuringProcedure, notifyBossPlan, notifyDebtorPlan, type DisputeReasonCode } from './notify';
 import { claimedCharges, getDebtorView } from './view';
 
@@ -207,7 +207,7 @@ async function writeDebtorProof(invoiceId: string, action: DebtorAction, now: Da
   const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
   if (!invoice) return;
   const when = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'long', timeStyle: 'short' }).format(now);
-  const dir = path.join(process.env.UPLOAD_DIR ?? './uploads', invoice.organisationId);
+  const dir = orgDir(invoice.organisationId);
   await mkdir(dir, { recursive: true });
   const filePath = path.join(dir, `consultation-${invoiceId}.txt`);
   await writeFile(filePath, `Facture ${invoice.number}\nEspace débiteur consulté le ${when} (heure de Paris) — action : ${action}\n`);

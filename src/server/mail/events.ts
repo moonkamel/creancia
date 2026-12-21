@@ -1,3 +1,4 @@
+import { orgDir } from '@/server/storage';
 import { BOSS_ORDER } from '@/server/boss';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -57,7 +58,7 @@ function findEventMessage(providerId: string) {
 async function recordDeliveryProof(e: MailEvent, msg: EventMessage): Promise<void> {
   const exists = await prisma.proofPiece.findFirst({ where: { invoiceId: msg.invoiceId, type: 'PREUVE_RECEPTION', source: 'EMAIL_REMIS' } });
   if (!exists) {
-    const dir = path.join(process.env.UPLOAD_DIR ?? './uploads', msg.organisationId);
+    const dir = orgDir(msg.organisationId);
     await mkdir(dir, { recursive: true });
     const filePath = path.join(dir, `remise-${msg.id}.txt`);
     await writeFile(

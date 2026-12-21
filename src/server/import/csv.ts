@@ -2,7 +2,8 @@ import Papa from 'papaparse';
 import { addDays, isValidISODate } from '@/domain/dates';
 import type { Cents, ISODate } from '@/domain/types';
 import { recordAudit } from '@/server/audit';
-import { upsertInvoice, type InvoiceUpsert } from '@/server/repos/invoices';
+import { prisma } from '@/server/db';
+import { upsertInvoiceTx, type InvoiceUpsert } from '@/server/repos/invoices';
 import { FIELD_LABELS, REQUIRED_FIELDS, type CsvField } from './fields';
 
 export { FIELD_LABELS, REQUIRED_FIELDS, type CsvField };
@@ -78,11 +79,15 @@ export function parseFrenchDate(s: string): ISODate {
   return iso;
 }
 
+/** 10 millions d'euros : au-delà, sûrement une erreur de colonne (et la base ne pourrait pas l'enregistrer). */
+const MAX_AMOUNT: Cents = 1_000_000_000;
+
 export function mapRows(
   csv: ParsedCsv,
   mapping: Record<CsvField, number | undefined>,
   defaultTermsDays: number,
 ): RowResult[] {
+  const seen = new Map<string, number>(); // numéro de facture → première ligne où il apparaît
   return csv.rows.map((row, i) => {
     const line = i + 2; // ligne 1 = en-têtes
     const cell = (f: CsvField) => (mapping[f] === undefined ? '' : (row[mapping[f] as number] ?? '').trim());
@@ -103,6 +108,13 @@ export function mapRows(
         ...(cell('clientEmail') ? { clientEmail: cell('clientEmail') } : {}),
       };
       if (data.amountTtc <= 0) throw new Error('montant nul ou négatif');
+      if (data.amountTtc > MAX_AMOUNT) throw new Error('montant trop élevé (10 000 000 € au plus)');
+      if (data.dueDate < data.issueDate) throw new Error('échéance antérieure à la date de facture');
+      if (data.alreadyPaid < 0) throw new Error('montant déjà payé négatif');
+      if (data.alreadyPaid > data.amountTtc) throw new Error('montant déjà payé supérieur au montant de la facture');
+      const first = seen.get(data.number);
+      if (first !== undefined) throw new Error(`numéro ${data.number} déjà présent ligne ${first}`);
+      seen.set(data.number, line);
       return { line, ok: true, data };
     } catch (e) {
       return { line, ok: false, error: `ligne ${line} : ${(e as Error).message}` };
@@ -115,15 +127,19 @@ export async function importInvoices(
   rows: RowResult[],
 ): Promise<{ created: number; updated: number; rejected: number }> {
   const counts = { created: 0, updated: 0, rejected: 0 };
-  for (const row of rows) {
-    if (!row.ok || !row.data) {
-      counts.rejected++;
-      continue;
-    }
-    const { created } = await upsertInvoice(orgId, row.data);
-    if (created) counts.created++;
-    else counts.updated++;
-  }
+  const valid = rows.filter((r) => r.ok && r.data);
+  counts.rejected = rows.length - valid.length;
+  // Tout ou rien : une erreur en cours de route n'en laisse aucune partie en base.
+  await prisma.$transaction(
+    async (tx) => {
+      for (const row of valid) {
+        const { created } = await upsertInvoiceTx(tx, orgId, row.data!);
+        if (created) counts.created++;
+        else counts.updated++;
+      }
+    },
+    { timeout: 120_000, maxWait: 10_000 },
+  );
   return counts;
 }
 

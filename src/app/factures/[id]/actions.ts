@@ -8,8 +8,7 @@ import type { ProofType } from '@/domain/proof';
 import { prisma } from '@/server/db';
 import { recordAudit } from '@/server/audit';
 import { decidePlan, resolveDispute } from '@/server/debtor/company';
-import { withInvoiceLock } from '@/server/lock';
-import { addPayment } from '@/server/repos/invoices';
+import { recordManualPayment } from '@/server/repos/invoices';
 import { approveMessage, refuseMessage, setPaused } from '@/server/reminders/decisions';
 import { requireOrganisation } from '@/server/session';
 import { saveUpload } from '@/server/storage';
@@ -37,7 +36,8 @@ export async function addPaymentAction(invoiceId: string, _: ActionState, formDa
   }
   if (amount <= 0) return { error: 'Le montant doit être positif.' };
   if (!isValidISODate(date)) return { error: 'Date invalide.' };
-  await withInvoiceLock(invoice.id, () => addPayment(invoice.id, { date, amount }, 'MANUEL'));
+  const refused = await recordManualPayment(invoice.id, { date, amount });
+  if (refused) return { error: refused };
   await recordAudit(organisation.id, user.email, 'PAIEMENT_AJOUTE', { invoiceId, date, amount });
   revalidatePath(`/factures/${invoiceId}`);
   revalidatePath('/');

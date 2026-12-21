@@ -28,7 +28,13 @@ export async function runImport(
   const { user, organisation } = await requireOrganisation();
   if (text.length > MAX_CSV_BYTES) return { error: 'Fichier trop volumineux (5 Mo au maximum).' };
   const rows = mapRows(parseCsv(text), mapping, organisation.paymentTermsDays);
-  const counts = await importAndAudit(organisation.id, user.email, rows);
+  let counts;
+  try {
+    counts = await importAndAudit(organisation.id, user.email, rows);
+  } catch (e) {
+    console.error('Import interrompu :', (e as Error).message);
+    return { error: "L'import n'a pas abouti : aucune facture n'a été enregistrée. Réessayez ; si le problème continue, écrivez-nous." };
+  }
   revalidatePath('/');
   return { ...counts, errors: rows.filter((r) => !r.ok).map((r) => r.error ?? '') };
 }

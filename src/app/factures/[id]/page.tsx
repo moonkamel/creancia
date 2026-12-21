@@ -1,9 +1,9 @@
 import Link from 'next/link';
+import { ChargesBreakdown } from './ChargesBreakdown';
 import { notFound } from 'next/navigation';
 import { todayParis } from '@/domain/dates';
 import { PROCEDURE_LEGAL_NOTES } from '@/domain/routing';
 import { PROOF_LABELS, type ProofType } from '@/domain/proof';
-import { Money } from '@/components/Money';
 import { ProofDots } from '@/components/ProofDots';
 import { formatDate } from '@/lib/format';
 import { prisma } from '@/server/db';
@@ -75,17 +75,7 @@ export default async function FacturePage({
       <div className="card stack">
         <h2>Ce qu'on vous doit</h2>
         {view.chargesError && <p role="alert" className="error">{view.chargesError}. Les pénalités ne peuvent pas être calculées.</p>}
-        <dl className="breakdown">
-          <dt>Montant de la facture</dt><dd><Money cents={view.amountTtc} /></dd>
-          <dt>Reste à payer</dt><dd><Money cents={view.outstanding} /></dd>
-          {view.charges && view.outstanding > 0 && (
-            <>
-              <dt>Pénalités de retard ({view.charges.daysLate} jours)</dt><dd><Money cents={view.charges.penalties} /></dd>
-              <dt>Indemnité forfaitaire de recouvrement</dt><dd><Money cents={view.charges.indemnity} /></dd>
-              <dt><strong>Total dû</strong></dt><dd><strong><Money cents={view.charges.totalDue} /></strong></dd>
-            </>
-          )}
-        </dl>
+        <ChargesBreakdown amountTtc={view.amountTtc} outstanding={view.outstanding} charges={view.charges} clientCommercant={view.clientCommercant} />
       </div>
 
       <div className="card stack">

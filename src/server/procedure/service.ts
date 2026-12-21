@@ -1,3 +1,4 @@
+import { orgDir } from '@/server/storage';
 import { BOSS_ORDER } from '@/server/boss';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
@@ -86,7 +87,7 @@ export async function sendDossier(
     const { view, bailiff, assessment } = await loadContext(orgId, invoiceId, opts.today);
     if (!assessment.ready || !bailiff) return { ok: false, reasons: assessment.blockers };
     const { zip, summaryPdf } = await buildDossier(orgId, invoiceId, opts.today, { name: bailiff.name, office: bailiff.office });
-    const dir = path.join(process.env.UPLOAD_DIR ?? './uploads', orgId, 'dossiers');
+    const dir = orgDir(orgId, 'dossiers');
     await mkdir(dir, { recursive: true });
     // Fichiers d'abord, sous un identifiant choisi ici : un échec d'écriture ne laisse aucune procédure en base.
     const procedureId = `proc_${randomUUID()}`;

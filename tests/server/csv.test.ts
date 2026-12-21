@@ -9,6 +9,7 @@ import {
   parseFrenchDate,
   type CsvField,
 } from '@/server/import/csv';
+import { prisma } from '@/server/db';
 import { createOrg, resetDb } from '../helpers/db';
 
 const excelFr = readFileSync('tests/fixtures/factures-excel-fr.csv', 'utf8');
@@ -60,6 +61,34 @@ describe('lecture du fichier', () => {
   });
 });
 
+describe('incohérences signalées ligne par ligne', () => {
+  const csvOf = (lines: string[]) => fullMapping(['N° facture;Client;Date;Échéance;Montant TTC;Déjà payé', ...lines].join('\n'));
+
+  it('échéance antérieure à la date de facture', () => {
+    const { csv, mapping } = csvOf(['F-1;Dupont;10/10/2026;01/10/2026;100,00;0']);
+    expect(mapRows(csv, mapping, 30)[0]).toMatchObject({ ok: false, error: 'ligne 2 : échéance antérieure à la date de facture' });
+  });
+
+  it('déjà payé supérieur au montant, ou négatif', () => {
+    const { csv, mapping } = csvOf(['F-1;Dupont;01/10/2026;31/10/2026;100,00;150,00', 'F-2;Dupont;01/10/2026;31/10/2026;100,00;-5,00']);
+    const rows = mapRows(csv, mapping, 30);
+    expect(rows[0]).toMatchObject({ ok: false, error: 'ligne 2 : montant déjà payé supérieur au montant de la facture' });
+    expect(rows[1]).toMatchObject({ ok: false, error: 'ligne 3 : montant déjà payé négatif' });
+  });
+
+  it('montant hors limites', () => {
+    const { csv, mapping } = csvOf(['F-1;Dupont;01/10/2026;31/10/2026;30 000 000,00;0']);
+    expect(mapRows(csv, mapping, 30)[0]).toMatchObject({ ok: false, error: 'ligne 2 : montant trop élevé (10 000 000 € au plus)' });
+  });
+
+  it('même numéro de facture deux fois dans le fichier : la seconde ligne est rejetée', () => {
+    const { csv, mapping } = csvOf(['F-1;Dupont;01/10/2026;31/10/2026;100,00;0', 'F-1;Martin;02/10/2026;01/11/2026;200,00;0']);
+    const rows = mapRows(csv, mapping, 30);
+    expect(rows[0].ok).toBe(true);
+    expect(rows[1]).toMatchObject({ ok: false, error: 'ligne 3 : numéro F-1 déjà présent ligne 2' });
+  });
+});
+
 describe('importInvoices', () => {
   beforeEach(resetDb);
 
@@ -69,6 +98,18 @@ describe('importInvoices', () => {
     const rows = mapRows(csv, mapping, 30);
     expect(await importInvoices(org.id, rows)).toEqual({ created: 3, updated: 0, rejected: 0 });
     expect(await importInvoices(org.id, rows)).toEqual({ created: 0, updated: 3, rejected: 0 });
+  });
+
+  it('une erreur en cours d’import n’en laisse aucune partie en base', async () => {
+    const org = await createOrg();
+    const row = (number: string, amountTtc: number) => ({
+      line: 2, ok: true,
+      data: { number, clientName: 'Dupont', issueDate: '2026-10-01', dueDate: '2026-10-31', amountTtc, alreadyPaid: 0 },
+    });
+    // 3 milliards de centimes dépassent la colonne : la base refuse la seconde facture.
+    await expect(importInvoices(org.id, [row('F-1', 10000), row('F-2', 3_000_000_000)])).rejects.toThrow();
+    expect(await prisma.invoice.count()).toBe(0);
+    expect(await prisma.client.count()).toBe(0);
   });
 });
 

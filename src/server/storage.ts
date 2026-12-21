@@ -17,6 +17,30 @@ function safeName(name: string): string {
   return base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(-120) || 'piece';
 }
 
+/**
+ * Dossier d'une entreprise, en chemin absolu : les chemins enregistrés en base restent valables
+ * quel que soit le dossier depuis lequel l'application est lancée.
+ */
+export function orgDir(orgId: string, ...sub: string[]): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(orgId)) throw new Error('Identifiant d’entreprise invalide.');
+  return path.resolve(process.env.UPLOAD_DIR ?? './uploads', orgId, ...sub);
+}
+
+/** Premiers octets attendus pour chaque extension (le type annoncé par le navigateur ne suffit pas). */
+const SIGNATURES: Record<string, number[][]> = {
+  '.pdf': [[0x25, 0x50, 0x44, 0x46, 0x2d]], // %PDF-
+  '.png': [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
+  '.jpg': [[0xff, 0xd8, 0xff]],
+  '.jpeg': [[0xff, 0xd8, 0xff]],
+};
+
+function contentMatches(ext: string, head: Uint8Array): boolean {
+  const expected = SIGNATURES[ext];
+  // Un e-mail (.eml) est du texte : aucun octet nul au début.
+  if (!expected) return !head.includes(0);
+  return expected.some((sig) => sig.every((b, i) => head[i] === b));
+}
+
 /** Enregistre une pièce justificative dans UPLOAD_DIR/<orgId>/. */
 export async function saveUpload(orgId: string, file: File): Promise<{ path: string; originalName: string }> {
   const ext = path.extname(file.name).toLowerCase();
@@ -25,11 +49,13 @@ export async function saveUpload(orgId: string, file: File): Promise<{ path: str
     throw new Error('Type de fichier non accepté : PDF, PNG, JPEG ou e-mail (.eml) uniquement.');
   }
   if (file.size > MAX_UPLOAD_BYTES) throw new Error('Fichier trop volumineux : 10 Mo au maximum.');
-  if (!/^[A-Za-z0-9_-]+$/.test(orgId)) throw new Error('Identifiant d’entreprise invalide.');
-
-  const dir = path.join(process.env.UPLOAD_DIR ?? './uploads', orgId);
+  const dir = orgDir(orgId);
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!contentMatches(ext, bytes.subarray(0, 1024))) {
+    throw new Error(`Le contenu de « ${file.name} » ne correspond pas à son extension : vérifiez le fichier.`);
+  }
   await mkdir(dir, { recursive: true });
   const target = path.join(dir, `${randomUUID()}-${safeName(file.name)}`);
-  await writeFile(target, Buffer.from(await file.arrayBuffer()));
+  await writeFile(target, bytes);
   return { path: target, originalName: file.name };
 }

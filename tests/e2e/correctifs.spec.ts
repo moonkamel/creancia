@@ -30,7 +30,7 @@ test('accepte une pièce scannée de plus de 1 Mo', async ({ page, context, base
   await page.getByLabel('Fichier de la pièce').setInputFiles({
     name: 'bon-de-livraison-scanne.pdf',
     mimeType: 'application/pdf',
-    buffer: Buffer.alloc(2_500_000, 0x25),
+    buffer: Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(2_500_000, 0x25)]),
   });
   await page.getByRole('button', { name: 'Ajouter la pièce' }).click();
   await expect(page.getByText('bon-de-livraison-scanne.pdf')).toBeVisible();
