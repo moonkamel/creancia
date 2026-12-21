@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/server/db';
 import { SettingsError, updateSettings } from '@/server/repos/settings';
+import { ensureScenario, setActivation } from '@/server/repos/scenarios';
 import { createOrg, resetDb } from '../helpers/db';
 
 const base = { iban: null, bic: null, signature: 'Marie', replyToEmail: null, approvalThresholdCents: 500000, tone: 'CORDIAL' as const };
@@ -15,6 +16,14 @@ describe('updateSettings', () => {
     expect(o.iban).toBe('FR7630006000011234567890189');
     expect(o.replyToEmail).toBe('marie@atelier.fr');
     expect(o.signature).toBe('Marie');
+  });
+
+  it("refuse d'effacer l'IBAN tant que les relances sont actives", async () => {
+    const org = await createOrg();
+    await updateSettings(org.id, { ...base, iban: 'FR7630006000011234567890189' });
+    await ensureScenario(org.id);
+    await setActivation(org.id, true);
+    await expect(updateSettings(org.id, { ...base, iban: '' })).rejects.toMatchObject({ field: 'iban' });
   });
 
   it('refuse un IBAN invalide', async () => {

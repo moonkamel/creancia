@@ -8,6 +8,7 @@ const base: ComposeInput = {
   asOf: '2026-10-20',
   invoice: { number: 'F-1001', issueDate: '2026-09-01', dueDate: '2026-10-01', outstanding: 480000 },
   charges: null,
+  commercialDebtor: true,
   org: { name: 'Atelier Vert', siren: '732829320', address: '1 rue des Lilas, 75011 Paris', iban: 'FR7630006000011234567890189', bic: null, signature: 'Marie Martin' },
 };
 const charges = { daysLate: 19, outstanding: 480000, penalties: 12345, indemnity: 4000, totalDue: 496345 };

@@ -9,6 +9,8 @@ export interface ComposeInput {
   asOf: ISODate;
   invoice: { number: string; issueDate: ISODate; dueDate: ISODate; outstanding: Cents };
   charges: LateCharges | null;
+  /** Client confirmé commerçant : pénalités légales (L441-10). Sinon, seules des pénalités contractuelles sont citées. */
+  commercialDebtor: boolean;
   org: { name: string; siren: string; address: string; iban: string; bic: string | null; signature: string };
 }
 
@@ -48,7 +50,11 @@ export function composeMessage(c: ComposeInput): { subject: string; text: string
   const withCharges = c.kind === 'RELANCE_FERME' || c.kind === 'MISE_EN_DEMEURE';
   if (withCharges && c.charges && (c.charges.penalties > 0 || c.charges.indemnity > 0)) {
     if (c.charges.penalties > 0) {
-      facts.push(`Pénalités de retard au ${frDate(c.asOf)} (article L441-10 du code de commerce) : ${formatEuros(c.charges.penalties)}`);
+      facts.push(
+        c.commercialDebtor
+          ? `Pénalités de retard au ${frDate(c.asOf)} (article L441-10 du code de commerce) : ${formatEuros(c.charges.penalties)}`
+          : `Pénalités de retard prévues au contrat, au ${frDate(c.asOf)} : ${formatEuros(c.charges.penalties)}`,
+      );
     }
     if (c.charges.indemnity > 0) {
       facts.push(`Indemnité forfaitaire pour frais de recouvrement (article D441-5 du code de commerce) : ${formatEuros(c.charges.indemnity)}`);

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/server/db';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
 import { runReminderTick } from '@/server/reminders/engine';
+import { approveMessage } from '@/server/reminders/decisions';
 import { getReminderStatus } from '@/server/reminders/status';
 import { addPayment } from '@/server/repos/invoices';
 import { ensureScenario, setActivation } from '@/server/repos/scenarios';
@@ -49,11 +50,17 @@ async function setup(opts: { amountTtc?: number; commercant?: 'OUI' | 'NON'; ema
     },
   });
   const step = (kind: string) => scenario.steps.find((s) => s.kind === kind)!;
-  const consume = async (kind: string, plannedFor: string, status: 'ENVOYE' | 'APPROUVE' = 'ENVOYE') =>
+  const consume = async (
+    kind: string, plannedFor: string,
+    status: 'ENVOYE' | 'APPROUVE' | 'REPORTE' | 'ANNULE' | 'ENVOI_EN_COURS' = 'ENVOYE',
+    extra: { sentAt?: Date; claimedAt?: Date } = {},
+  ) =>
     prisma.message.create({
       data: {
         organisationId: org.id, invoiceId: invoice.id, stepId: step(kind).id, kind: kind as never, status,
         subject: 's', body: 'Bonjour,', aiUsed: false, requiresApproval: false, plannedFor,
+        sentAt: extra.sentAt ?? (status === 'ENVOYE' ? new Date(`${plannedFor}T08:00:00Z`) : null),
+        claimedAt: extra.claimedAt ?? null,
       },
     });
   return { org, client, invoice, consume };
@@ -192,14 +199,28 @@ describe('runReminderTick', () => {
     expect((await tick('2026-09-25')).planned).toBe(0);
   });
 
-  it('client non commerçant, pas d’indemnité', async () => {
+  it('client non commerçant sans pénalités : pas de relance ferme annonçant des pénalités', async () => {
     const { consume } = await setup({ commercant: 'NON' });
+    await consume('RAPPEL', '2026-09-26');
+    await consume('CONSTAT', '2026-10-02');
+    await consume('RELANCE', '2026-10-09');
+    expect((await tick('2026-10-15')).planned).toBe(0);
+    await tick('2026-10-16');
+    expect(toClient()).toHaveLength(0);
+    expect((await messages()).some((m) => m.kind === 'RELANCE_FERME')).toBe(false);
+  });
+
+  it('pénalités contractuelles envers un non-commerçant : pas de citation de L441-10', async () => {
+    const { org, consume } = await setup({ commercant: 'NON' });
+    await prisma.organisation.update({ where: { id: org.id }, data: { contractRatePct: 10 } });
     await consume('RAPPEL', '2026-09-26');
     await consume('CONSTAT', '2026-10-02');
     await consume('RELANCE', '2026-10-09');
     await tick('2026-10-15');
     await tick('2026-10-16');
     expect(toClient()).toHaveLength(1);
+    expect(toClient()[0].text).toContain('prévues au contrat');
+    expect(toClient()[0].text).not.toContain('L441-10');
     expect(toClient()[0].text).not.toContain('D441-5');
   });
 
@@ -222,18 +243,96 @@ describe('runReminderTick', () => {
     expect((await tick('2026-10-15')).planned).toBe(0);
   });
 
-  it("échec du transport : ECHEC, pas de renvoi", async () => {
+  it('échec passager du transport : nouvel essai au passage suivant', async () => {
     await setup();
     await tick('2026-09-25');
     failFor = CLIENT_EMAIL;
     const r = await tick('2026-09-26');
     expect(r.failed).toBe(1);
     const m = (await messages())[0];
-    expect(m.status).toBe('ECHEC');
+    expect(m.status).toBe('PLANIFIE');
     expect(m.error).toContain('boîte inexistante');
     failFor = null;
+    expect((await tick('2026-09-26')).sent).toBe(1);
+    expect(toClient()).toHaveLength(1);
+  });
+
+  it('trois échecs : ECHEC, puis « Renvoyer » relance l’envoi', async () => {
+    await setup();
+    await tick('2026-09-25');
+    failFor = CLIENT_EMAIL;
+    await tick('2026-09-26');
+    await tick('2026-09-26');
+    await tick('2026-09-26');
+    const m = (await messages())[0];
+    expect(m.status).toBe('ECHEC');
     await tick('2026-09-27');
     expect(toClient()).toHaveLength(0);
+    failFor = null;
+    expect(await approveMessage(m.id, 'marie', '2026-09-27')).toEqual({ ok: true });
+    expect((await tick('2026-09-27')).sent).toBe(1);
+  });
+
+  it('envoi interrompu (message resté en cours) : passe en ECHEC au passage suivant', async () => {
+    const { consume } = await setup();
+    const m = await consume('RAPPEL', '2026-09-26', 'ENVOI_EN_COURS', { claimedAt: new Date('2026-09-26T05:00:00Z') });
+    await tick('2026-09-26');
+    const after = await prisma.message.findUniqueOrThrow({ where: { id: m.id } });
+    expect(after.status).toBe('ECHEC');
+    expect(after.error).toContain('interrompu');
+  });
+
+  it('e-mail parti mais preuve impossible à écrire : le message reste envoyé', async () => {
+    await setup();
+    await tick('2026-09-25');
+    const previous = process.env.UPLOAD_DIR;
+    process.env.UPLOAD_DIR = '/dev/null/impossible';
+    try {
+      await tick('2026-09-26');
+    } finally {
+      process.env.UPLOAD_DIR = previous;
+    }
+    expect(toClient()).toHaveLength(1);
+    expect((await messages())[0].status).toBe('ENVOYE');
+  });
+
+  it('message en attente de validation : aucune étape suivante planifiée', async () => {
+    const { consume } = await setup({ amountTtc: 1230000 });
+    await consume('RAPPEL', '2026-09-26');
+    await consume('CONSTAT', '2026-10-02');
+    await consume('RELANCE', '2026-10-09');
+    await consume('RELANCE_FERME', '2026-10-16', 'REPORTE');
+    await tick('2026-10-31');
+    expect((await messages()).some((m) => m.kind === 'MISE_EN_DEMEURE')).toBe(false);
+  });
+
+  it('mise en demeure jamais en premier message envoyé', async () => {
+    const { consume } = await setup();
+    await consume('RELANCE_FERME', '2026-10-16', 'ANNULE');
+    await tick('2026-11-05');
+    expect((await messages()).some((m) => m.kind === 'MISE_EN_DEMEURE')).toBe(false);
+  });
+
+  it('écart de 5 jours compté depuis la date d’envoi réelle', async () => {
+    const { consume } = await setup();
+    await consume('RAPPEL', '2026-09-26');
+    await consume('CONSTAT', '2026-10-02');
+    await consume('RELANCE', '2026-10-09', 'ENVOYE', { sentAt: new Date('2026-10-14T08:00:00Z') });
+    await tick('2026-10-15');
+    expect((await messages()).some((m) => m.kind === 'RELANCE_FERME')).toBe(false);
+    await tick('2026-10-18');
+    const ferme = (await messages()).find((m) => m.kind === 'RELANCE_FERME')!;
+    expect(ferme.plannedFor).toBe('2026-10-19');
+  });
+
+  it('approbation tardive : envoi repoussé à 5 jours du dernier envoi', async () => {
+    const { consume } = await setup();
+    await consume('RAPPEL', '2026-09-26');
+    await consume('CONSTAT', '2026-10-02');
+    await consume('RELANCE', '2026-10-09', 'ENVOYE', { sentAt: new Date('2026-10-20T08:00:00Z') });
+    const ferme = await consume('RELANCE_FERME', '2026-10-16', 'REPORTE');
+    expect(await approveMessage(ferme.id, 'marie', '2026-10-21')).toEqual({ ok: true });
+    expect((await prisma.message.findUniqueOrThrow({ where: { id: ferme.id } })).plannedFor).toBe('2026-10-25');
   });
 
   it('getReminderStatus signale un client sans e-mail', async () => {

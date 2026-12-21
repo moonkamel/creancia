@@ -23,6 +23,12 @@ export class SettingsError extends Error {
 export async function updateSettings(orgId: string, s: SettingsInput): Promise<void> {
   const iban = s.iban?.trim() ? normalizeIban(s.iban) : null;
   if (iban && !isValidIban(iban)) throw new SettingsError('iban', "Cet IBAN n'est pas valide : vérifiez sa saisie.");
+  if (!iban) {
+    const active = await prisma.scenario.findUnique({ where: { organisationId: orgId }, select: { activatedAt: true } });
+    if (active?.activatedAt) {
+      throw new SettingsError('iban', "Vos relances automatiques en ont besoin : désactivez-les avant d'effacer l'IBAN.");
+    }
+  }
   const bic = s.bic?.trim() ? s.bic.replace(/\s+/g, '').toUpperCase() : null;
   if (bic && !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(bic)) throw new SettingsError('bic', "Ce BIC n'est pas valide.");
   const replyToEmail = s.replyToEmail?.trim() || null;

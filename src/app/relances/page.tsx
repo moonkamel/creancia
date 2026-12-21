@@ -19,6 +19,7 @@ export default async function RelancesPage() {
       asOf: '2026-11-20',
       invoice: { number: 'F-0001', issueDate: '2026-10-01', dueDate: '2026-10-31', outstanding: 120000 },
       charges: sampleCharges,
+      commercialDebtor: true,
       org: { name: org.name, siren: org.siren, address: org.address, iban: org.iban ?? 'FR76XXXXXXXXXXXXXXXXXXXXXXX', bic: org.bic, signature: org.signature },
     });
     return {

@@ -2,11 +2,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { composeMessage, renderTemplate } from '@/domain/compose';
 import { daysBetween, todayParis } from '@/domain/dates';
-import { MissingRateError } from '@/domain/penalties';
+import { MissingRateError, type LateCharges } from '@/domain/penalties';
 import { BLOCK_LABELS, requiresApproval } from '@/domain/reminder-rules';
 import { selectStep, type StepKind } from '@/domain/scenario';
 import type { ISODate, RatePeriod } from '@/domain/types';
-import { Prisma } from '@/generated/prisma/client';
+import { Prisma, type MessageStatus } from '@/generated/prisma/client';
 import { defaultDraft, writeBody, type DraftFn } from '@/server/ai/writer';
 import { recordAudit } from '@/server/audit';
 import { prisma } from '@/server/db';
@@ -34,6 +34,8 @@ export interface TickOptions {
 }
 
 const ACTOR = 'creancia';
+const IN_FLIGHT: MessageStatus[] = ['PLANIFIE', 'A_VALIDER', 'APPROUVE', 'REPORTE', 'ENVOI_EN_COURS'];
+const hasCharges = (c: LateCharges | null) => !!c && (c.penalties > 0 || c.indemnity > 0);
 /** Jours laissés au dirigeant pour valider un message avant de le reporter. */
 export const APPROVAL_DAYS = 3;
 
@@ -46,6 +48,7 @@ function composeFor(s: InvoiceState, m: { kind: StepKind; subject: string; body:
     asOf: today,
     invoice: { number: s.number, issueDate: s.issueDate, dueDate: s.dueDate, outstanding: outstandingOf(s) },
     charges: chargesFor(s, m.kind, today, rates),
+    commercialDebtor: s.client.commercant === 'OUI',
     org: { name: org.name, siren: org.siren, address: org.address, iban: org.iban ?? '', bic: org.bic, signature: org.signature },
   });
 }
@@ -57,6 +60,7 @@ async function transition(id: string, from: Prisma.MessageWhereInput['status'], 
 }
 
 async function sendDue(today: ISODate, now: Date, transport: MailTransport, rates: RatePeriod[], report: TickReport) {
+  await failInterrupted(now, report);
   const due = await prisma.message.findMany({
     where: {
       plannedFor: { lte: today },
@@ -65,47 +69,93 @@ async function sendDue(today: ISODate, now: Date, transport: MailTransport, rate
     orderBy: { createdAt: 'asc' },
   });
   for (const msg of due) {
-    if (!(await transition(msg.id, msg.status, { status: 'ENVOI_EN_COURS' }))) continue;
-    const s = await loadInvoiceState(msg.invoiceId);
-    const block = s ? blockFor(s) : 'SOLDEE';
-    if (!s || block) {
-      await prisma.message.update({ where: { id: msg.id }, data: { status: 'ANNULE', cancelReason: BLOCK_LABELS[block!] } });
-      await recordAudit(msg.organisationId, ACTOR, 'relance.annulee', { messageId: msg.id, motif: block });
-      report.cancelled++;
-      continue;
-    }
-    let composed;
+    if (!(await transition(msg.id, msg.status, { status: 'ENVOI_EN_COURS', claimedAt: now }))) continue;
     try {
-      composed = composeFor(s, msg, today, rates);
+      await sendOne(msg, today, now, transport, rates, report);
     } catch (e) {
-      if (!(e instanceof MissingRateError)) throw e;
-      await prisma.message.update({ where: { id: msg.id }, data: { status: 'ANNULE', cancelReason: BLOCK_LABELS.TAUX_MANQUANT } });
-      report.cancelled++;
-      continue;
-    }
-    try {
-      const { id } = await transport.send({
-        to: s.client.email!.trim(),
-        fromName: `${s.organisation.name} (via Créancia)`,
-        replyTo: s.organisation.replyToEmail ?? bossEmail(s) ?? undefined,
-        subject: composed.subject,
-        text: composed.text,
-        html: composed.html,
+      // Erreur imprévue (base, calcul) : le message ne doit pas rester « en cours ».
+      await prisma.message.updateMany({
+        where: { id: msg.id, status: 'ENVOI_EN_COURS' },
+        data: { status: 'ECHEC', error: (e as Error).message.slice(0, 500) },
       });
-      await prisma.message.update({
-        where: { id: msg.id },
-        data: { status: 'ENVOYE', text: composed.text, html: composed.html, sentAt: now, providerId: id },
-      });
-      await saveAsProof(s, msg.id, msg.kind, s.client.email!, composed, today, now);
-      await recordAudit(msg.organisationId, ACTOR, 'relance.envoyee', { messageId: msg.id, invoiceId: s.id, etape: msg.kind });
-      report.sent++;
-    } catch (e) {
-      await prisma.message.update({ where: { id: msg.id }, data: { status: 'ECHEC', error: (e as Error).message.slice(0, 500) } });
-      await recordAudit(msg.organisationId, ACTOR, 'relance.echec', { messageId: msg.id, erreur: (e as Error).message });
       report.failed++;
     }
   }
 }
+
+/** Délai au-delà duquel un envoi resté « en cours » est considéré comme interrompu. */
+const CLAIM_TIMEOUT_MS = 30 * 60 * 1000;
+
+async function failInterrupted(now: Date, report: TickReport) {
+  const r = await prisma.message.updateMany({
+    where: { status: 'ENVOI_EN_COURS', claimedAt: { lt: new Date(now.getTime() - CLAIM_TIMEOUT_MS) } },
+    data: { status: 'ECHEC', error: "Envoi interrompu : vérifiez si votre client l'a reçu avant de le renvoyer." },
+  });
+  report.failed += r.count;
+}
+
+async function sendOne(
+  msg: { id: string; invoiceId: string; organisationId: string; status: MessageStatus; kind: StepKind; subject: string; body: string; attempts: number },
+  today: ISODate, now: Date, transport: MailTransport, rates: RatePeriod[], report: TickReport,
+) {
+  const s = await loadInvoiceState(msg.invoiceId);
+  const block = s ? blockFor(s) : 'SOLDEE';
+  if (!s || block) {
+    await prisma.message.update({ where: { id: msg.id }, data: { status: 'ANNULE', cancelReason: BLOCK_LABELS[block!] } });
+    await recordAudit(msg.organisationId, ACTOR, 'relance.annulee', { messageId: msg.id, motif: block });
+    report.cancelled++;
+    return;
+  }
+  let composed;
+  try {
+    composed = composeFor(s, msg, today, rates);
+  } catch (e) {
+    if (!(e instanceof MissingRateError)) throw e;
+    await prisma.message.update({ where: { id: msg.id }, data: { status: 'ANNULE', cancelReason: BLOCK_LABELS.TAUX_MANQUANT } });
+    report.cancelled++;
+    return;
+  }
+  let providerId: string;
+  try {
+    ({ id: providerId } = await transport.send({
+      to: s.client.email!.trim(),
+      fromName: `${s.organisation.name} (via Créancia)`,
+      replyTo: s.organisation.replyToEmail ?? bossEmail(s) ?? undefined,
+      subject: composed.subject,
+      text: composed.text,
+      html: composed.html,
+    }));
+  } catch (e) {
+    // Échec d'envoi : nouvel essai aux passages suivants, puis ECHEC (le dirigeant peut alors renvoyer).
+    const attempts = msg.attempts + 1;
+    const giveUp = attempts >= MAX_ATTEMPTS;
+    await prisma.message.update({
+      where: { id: msg.id },
+      data: { status: giveUp ? 'ECHEC' : msg.status, attempts, claimedAt: null, error: (e as Error).message.slice(0, 500) },
+    });
+    await recordAudit(msg.organisationId, ACTOR, giveUp ? 'relance.echec' : 'relance.nouvel_essai', {
+      messageId: msg.id, essai: attempts, erreur: (e as Error).message,
+    });
+    report.failed++;
+    return;
+  }
+  // L'e-mail est parti : on l'enregistre comme envoyé avant toute autre écriture.
+  await prisma.message.update({
+    where: { id: msg.id },
+    data: { status: 'ENVOYE', text: composed.text, html: composed.html, sentAt: now, providerId, error: null },
+  });
+  report.sent++;
+  try {
+    await saveAsProof(s, msg.id, msg.kind, s.client.email!, composed, today, now);
+    await recordAudit(msg.organisationId, ACTOR, 'relance.envoyee', { messageId: msg.id, invoiceId: s.id, etape: msg.kind });
+  } catch (e) {
+    console.error(`[relances] preuve non enregistrée pour ${msg.id}`, e);
+    await recordAudit(msg.organisationId, ACTOR, 'relance.preuve_echec', { messageId: msg.id, erreur: (e as Error).message }).catch(() => {});
+  }
+}
+
+/** Nombre d'essais d'envoi avant de passer en ECHEC. */
+export const MAX_ATTEMPTS = 3;
 
 async function saveAsProof(
   s: InvoiceState, messageId: string, kind: StepKind, to: string, c: { subject: string; text: string }, today: ISODate, now: Date,
@@ -139,21 +189,24 @@ async function postponeStale(today: ISODate, report: TickReport) {
 async function planOrganisation(orgId: string, today: ISODate, now: Date, transport: MailTransport, draft: DraftFn | null, rates: RatePeriod[], report: TickReport) {
   for (const s of await loadOrgInvoiceStates(orgId)) {
     if (blockFor(s)) continue;
-    const steps = s.organisation.scenario!.steps;
-    const choice = selectStep({
-      steps,
-      dueDate: s.dueDate,
-      today,
-      consumed: s.messages.map((m) => ({ stepId: m.stepId, plannedFor: m.plannedFor })),
-    });
-    if (!choice) continue;
-    const step = steps.find((x) => x.id === choice.stepId)!;
-    const org = s.organisation;
-    const vars = { client: s.client.name, entreprise: org.name, facture: s.number };
-    const subject = renderTemplate(step.subjectTemplate, vars);
+    // Une étape à la fois : rien de nouveau tant qu'un message attend (validation, envoi, report).
+    if (s.messages.some((m) => IN_FLIGHT.includes(m.status))) continue;
+    const allSteps = s.organisation.scenario!.steps;
+    const consumed = s.messages.map((m) => ({
+      stepId: m.stepId,
+      // L'écart minimal se compte depuis l'envoi réel, qui peut être postérieur à la date prévue.
+      plannedFor: m.sentAt && todayParis(m.sentAt) > m.plannedFor ? todayParis(m.sentAt) : m.plannedFor,
+    }));
+    const select = (steps: typeof allSteps) => selectStep({ steps, dueDate: s.dueDate, today, consumed });
 
+    let choice;
     try {
-      chargesFor(s, step.kind, today, rates); // les sommes doivent être calculables avant de rédiger
+      choice = select(allSteps);
+      // Sans pénalités ni indemnité à réclamer, la relance ferme (qui les annonce) est sautée.
+      if (choice?.kind === 'RELANCE_FERME' && !hasCharges(chargesFor(s, 'RELANCE_FERME', today, rates))) {
+        choice = select(allSteps.filter((x) => x.kind !== 'RELANCE_FERME'));
+      }
+      if (choice) chargesFor(s, choice.kind, today, rates); // les sommes doivent être calculables avant de rédiger
     } catch (e) {
       if (!(e instanceof MissingRateError)) throw e;
       const already = await prisma.auditEvent.findFirst({
@@ -162,6 +215,13 @@ async function planOrganisation(orgId: string, today: ISODate, now: Date, transp
       if (!already) await recordAudit(orgId, ACTOR, 'relance.taux_manquant', { invoiceId: s.id, semestre: e.semesterStart });
       continue;
     }
+    if (!choice) continue;
+    // Jamais de mise en demeure comme premier message reçu par le client.
+    if (choice.kind === 'MISE_EN_DEMEURE' && !s.messages.some((m) => m.status === 'ENVOYE')) continue;
+    const step = allSteps.find((x) => x.id === choice.stepId)!;
+    const org = s.organisation;
+    const vars = { client: s.client.name, entreprise: org.name, facture: s.number };
+    const subject = renderTemplate(step.subjectTemplate, vars);
     const written = await writeBody(
       {
         kind: step.kind,

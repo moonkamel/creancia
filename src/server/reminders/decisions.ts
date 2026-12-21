@@ -1,3 +1,5 @@
+import { addDays, todayParis } from '@/domain/dates';
+import { MIN_GAP_DAYS } from '@/domain/scenario';
 import type { ISODate } from '@/domain/types';
 import { recordAudit } from '@/server/audit';
 import { prisma } from '@/server/db';
@@ -11,10 +13,16 @@ const NOT_PENDING: DecisionResult = { ok: false, reason: "Ce message n'est plus 
 
 export async function approveMessage(messageId: string, actor: string, today: ISODate): Promise<DecisionResult> {
   const m = await prisma.message.findUnique({ where: { id: messageId } });
-  if (!m || (m.status !== 'A_VALIDER' && m.status !== 'REPORTE')) return NOT_PENDING;
+  if (!m || !['A_VALIDER', 'REPORTE', 'ECHEC'].includes(m.status)) return NOT_PENDING;
+  // Une validation tardive respecte l'écart minimal avec le dernier message réellement envoyé.
+  const last = await prisma.message.findFirst({
+    where: { invoiceId: m.invoiceId, status: 'ENVOYE', sentAt: { not: null }, id: { not: m.id } },
+    orderBy: { sentAt: 'desc' },
+  });
+  const plannedFor = [m.plannedFor, today, last ? addDays(todayParis(last.sentAt!), MIN_GAP_DAYS) : today].sort().at(-1)!;
   const r = await prisma.message.updateMany({
     where: { id: messageId, status: m.status },
-    data: { status: 'APPROUVE', plannedFor: m.plannedFor > today ? m.plannedFor : today, decidedAt: new Date(), decidedBy: actor },
+    data: { status: 'APPROUVE', plannedFor, attempts: 0, error: null, decidedAt: new Date(), decidedBy: actor },
   });
   if (r.count !== 1) return NOT_PENDING;
   await recordAudit(m.organisationId, actor, 'relance.approuvee', { messageId });

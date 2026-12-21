@@ -232,6 +232,8 @@ model Message {
   decidedAt           DateTime?
   decidedBy           String?
   sentAt              DateTime?
+  claimedAt           DateTime?
+  attempts            Int           @default(0)
   providerId          String?
   cancelReason        String?
   error               String?

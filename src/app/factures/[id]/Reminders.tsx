@@ -37,6 +37,9 @@ export function Reminders({ status, invoiceId, clientId, paused, open }: { statu
                   <form action={decideMessageAction.bind(null, m.id, 'refuse')}><button type="submit" className="secondary">Ne pas envoyer</button></form>
                 </div>
               )}
+              {m.status === 'ECHEC' && (
+                <form action={decideMessageAction.bind(null, m.id, 'approve')}><button type="submit" className="secondary">Renvoyer</button></form>
+              )}
             </li>
           ))}
         </ul>
