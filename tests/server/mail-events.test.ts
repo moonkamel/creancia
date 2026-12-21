@@ -120,3 +120,35 @@ describe('événements d’e-mail Brevo', () => {
     });
   });
 });
+
+describe('Brevo : un échec de traitement est retenté', () => {
+  beforeEach(async () => {
+    await resetDb();
+    sent = [];
+  });
+
+  it("preuve impossible à écrire : l'événement rejoué la crée", async () => {
+    const { org, invoice } = await setup();
+    const { mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+    const pathMod = await import('node:path');
+    const root = process.env.UPLOAD_DIR ?? './uploads/test';
+    mkdirSync(root, { recursive: true });
+    const blocker = pathMod.join(root, org.id);
+    writeFileSync(blocker, 'fichier à la place du dossier');
+    const event = { event: 'delivered', messageId: PROVIDER_ID, email: 'compta@neon.fr', date: AT };
+    await expect(recordMailEvent(event, transport)).rejects.toThrow();
+    rmSync(blocker);
+    expect(await recordMailEvent(event, transport)).toBe('REMIS');
+    expect(await prisma.proofPiece.count({ where: { invoiceId: invoice.id, source: 'EMAIL_REMIS' } })).toBe(1);
+  });
+
+  it("alerte de rejet non partie : l'événement rejoué la renvoie", async () => {
+    await setup();
+    const broken: MailTransport = { async send() { throw new Error('transport en panne'); } };
+    const event = { event: 'hard_bounce', messageId: PROVIDER_ID, email: 'compta@neon.fr', date: AT };
+    await expect(recordMailEvent(event, broken)).rejects.toThrow('transport en panne');
+    await recordMailEvent(event, transport);
+    expect(sent.filter((m) => m.to === 'marie@atelier.fr')).toHaveLength(1);
+    expect(await prisma.auditEvent.count({ where: { action: 'email.rejete' } })).toBe(1);
+  });
+});

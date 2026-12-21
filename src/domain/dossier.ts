@@ -83,3 +83,20 @@ export function checkProcedureEvent(
   if (date < lastDate) return "La date ne peut pas précéder l'étape précédente.";
   return null;
 }
+
+/** Conséquence d'une contestation selon la procédure en cours (sans jargon). */
+export function disputeConsequence(procedureType: string): string {
+  return procedureType === 'INJONCTION_DE_PAYER'
+    ? 'le juge en sera informé et pourra être amené à trancher'
+    : 'la procédure sans juge n’est plus possible';
+}
+
+/** La case « J'ai relu le dossier » doit être cochée pour envoyer. */
+export function confirmationError(value: unknown): string | null {
+  return value === 'oui' ? null : "Cochez la case pour confirmer l'envoi.";
+}
+
+/** Le client a-t-il contesté après l'envoi du dossier ? */
+export function disputeAfterSend(dispute: { createdAt: Date } | null, sentAt: Date): boolean {
+  return !!dispute && dispute.createdAt > sentAt;
+}

@@ -19,6 +19,7 @@ import { allocate } from '@/server/debtor/view';
 import { debtorLink } from '@/server/tokens';
 import { getReminderStatus } from '@/server/reminders/status';
 import { ProcedureBlock } from './ProcedureBlock';
+import { disputeAfterSend } from '@/domain/dossier';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,10 +35,10 @@ export default async function FacturePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ echeancier?: string; procedure?: string; dossier?: string }>;
+  searchParams: Promise<{ echeancier?: string; procedure?: string; dossier?: string; renvoi?: string }>;
 }) {
   const { id } = await params;
-  const { echeancier: planError, procedure: procedureError, dossier } = await searchParams;
+  const { echeancier: planError, procedure: procedureError, dossier, renvoi } = await searchParams;
   const { organisation } = await requireOrganisation();
   const asOf = todayParis();
   const view = await getInvoiceView(organisation.id, id, asOf).catch(() => null);
@@ -134,8 +135,9 @@ export default async function FacturePage({
       {procedure && (procedureOpen || procedure.status === 'REGLEE') && (
         <ProcedureBlock
           today={asOf}
-          error={procedureError?.slice(0, 200) ?? null}
-          disputeAfter={!!dispute && dispute.createdAt > procedure.sentAt}
+          error={(procedureError ?? (renvoi && renvoi !== 'ok' ? renvoi : undefined))?.slice(0, 200) ?? null}
+          disputeAfter={disputeAfterSend(dispute, procedure.sentAt)}
+          notice={renvoi === 'ok' ? `Dossier renvoyé à ${procedure.bailiff.name}.` : null}
           p={{
             id: procedure.id,
             type: procedure.type,

@@ -21,6 +21,14 @@ export default async function DossierLinkPage({ params }: { params: Promise<{ to
       </section>
     );
   }
+  if (p.status === 'REGLEE' || p.status === 'ABANDONNEE') {
+    return (
+      <section className="stack">
+        <h1>Dossier de recouvrement</h1>
+        <p>Ce dossier est clos : {p.status === 'REGLEE' ? 'la facture est réglée' : 'votre client a mis fin à la procédure'}.</p>
+      </section>
+    );
+  }
   const view = await getInvoiceView(p.organisationId, p.invoiceId, todayParis(p.sentAt));
   const total = view.charges ? view.charges.totalDue : view.outstanding;
   return (

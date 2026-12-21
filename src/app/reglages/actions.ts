@@ -53,7 +53,12 @@ export async function connectStripeAction(): Promise<void> {
 export async function chooseBailiffAction(formData: FormData): Promise<void> {
   const { user, organisation } = await requireOrganisation();
   const bailiffId = String(formData.get('bailiffId') ?? '') || null;
-  await chooseBailiff(organisation.id, bailiffId);
+  try {
+    await chooseBailiff(organisation.id, bailiffId);
+  } catch {
+    // Commissaire retiré de la liste entre l'affichage et l'envoi du formulaire.
+    redirect('/reglages?commissaire=inconnu');
+  }
   await recordAudit(organisation.id, user.email, 'commissaire.choisi', { bailiffId });
   redirect('/reglages?commissaire=ok');
 }

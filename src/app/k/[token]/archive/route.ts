@@ -12,6 +12,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ token:
   if ('error' in v) return new Response('Lien non valable.', { status: 404 });
   const p = await prisma.procedure.findUnique({ where: { id: v.procedureId }, include: { invoice: true } });
   if (!p?.archivePath) return new Response('Dossier introuvable.', { status: 404 });
+  if (p.status === 'REGLEE' || p.status === 'ABANDONNEE') return new Response('Ce dossier est clos.', { status: 410 });
   let zip: Buffer;
   try {
     zip = await readFile(p.archivePath);

@@ -135,6 +135,11 @@ export async function reportDispute(
   }
   const created = await withInvoiceLock(invoiceId, async () => {
     if (await prisma.dispute.findFirst({ where: { invoiceId, status: 'OUVERT' } })) return false;
+    // Relue sous le verrou : un dossier envoyé pendant que le client remplissait le formulaire compte.
+    const openProcedure = await prisma.procedure.findFirst({
+      where: { invoiceId, status: { notIn: ['REGLEE', 'ABANDONNEE'] } },
+      select: { id: true, type: true },
+    });
     await prisma.dispute.create({
       data: {
         organisationId: s.organisationId,
@@ -147,7 +152,7 @@ export async function reportDispute(
       },
     });
     await prisma.invoice.update({ where: { id: invoiceId }, data: { contested: true } });
-    return true;
+    return { openProcedure };
   });
   if (!created) return { ok: false, error: "Vous avez déjà signalé un problème sur cette facture : l'entreprise reviendra vers vous." };
   await cancelPending(invoiceId, BLOCK_LABELS.LITIGE);
@@ -159,15 +164,18 @@ export async function reportDispute(
     );
   }
   // Dossier chez le commissaire : la procédure sans juge n'est plus possible sur une facture contestée.
-  if (s.procedures.length > 0) {
-    await recordAudit(s.organisationId, ACTOR, 'procedure.litige', { invoiceId, procedureId: s.procedures[0].id });
+  const procedure = created.openProcedure;
+  if (procedure) {
+    await recordAudit(s.organisationId, ACTOR, 'procedure.litige', { invoiceId, procedureId: procedure.id });
     if (boss) {
       await safely(s.organisationId, 'litige.procedure', () =>
-        notifyBossDisputeDuringProcedure(transport, boss, { clientName: s.client.name, invoiceId, invoiceNumber: s.number }),
+        notifyBossDisputeDuringProcedure(transport, boss, {
+          clientName: s.client.name, invoiceId, invoiceNumber: s.number, procedureType: procedure.type,
+        }),
       );
     }
   }
-  return { ok: true, message: `Merci. ${s.organisation.name} a été prévenue et reviendra vers vous. Les relances sont arrêtées sur cette facture.` };
+  return { ok: true, message: `Merci. Votre message a été transmis à ${s.organisation.name}, qui reviendra vers vous. Les relances sont arrêtées sur cette facture.` };
 }
 
 export type DebtorAction = 'PDF' | 'PAIEMENT' | 'ECHEANCIER' | 'LITIGE';

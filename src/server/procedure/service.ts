@@ -62,7 +62,9 @@ const latestProcedure = (invoiceId: string) =>
     include: { events: { orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] }, bailiff: true },
   });
 
-export async function getDossierPreview(orgId: string, invoiceId: string, today: ISODate): Promise<DossierPreview> {
+/** Aperçu du dossier ; `null` si la facture n'appartient pas à l'entreprise (toute autre erreur remonte). */
+export async function getDossierPreview(orgId: string, invoiceId: string, today: ISODate): Promise<DossierPreview | null> {
+  if (!(await prisma.invoice.findFirst({ where: { id: invoiceId, organisationId: orgId }, select: { id: true } }))) return null;
   const { view, invoice, bailiff, assessment } = await loadContext(orgId, invoiceId, today);
   return {
     assessment,
@@ -121,12 +123,15 @@ export async function sendDossier(
     await recordAudit(orgId, actor, 'dossier.envoye', { invoiceId, procedureId: procedure.id, procedure: view.routing.procedure, bailiffId: bailiff.id });
     return { ok: true, procedureId: procedure.id };
   });
-  if (result.ok) await mailDossier(orgId, result.procedureId, actor, opts.now, opts.transport ?? getTransport(), true);
+  if (result.ok) await mailDossier(orgId, result.procedureId, actor, opts.now, () => opts.transport ?? getTransport(), true);
   return result;
 }
 
-/** E-mail au commissaire (fiche jointe et lien de téléchargement), puis copie au dirigeant. Un échec est journalisé. */
-async function mailDossier(orgId: string, procedureId: string, actor: string, now: Date, transport: MailTransport, copyToBoss: boolean) {
+/** E-mail au commissaire (fiche jointe et lien de téléchargement), puis copie au dirigeant. Un échec est journalisé ; renvoie s'il est parti. */
+async function mailDossier(
+  orgId: string, procedureId: string, actor: string, now: Date, transportOf: () => MailTransport, copyToBoss: boolean,
+): Promise<boolean> {
+  let transport: MailTransport;
   const p = await prisma.procedure.findFirstOrThrow({
     where: { id: procedureId, organisationId: orgId },
     include: {
@@ -149,6 +154,7 @@ async function mailDossier(orgId: string, procedureId: string, actor: string, no
     'Créancia, pour le compte de ' + org.name,
   ].join('\n\n');
   try {
+    transport = transportOf();
     await transport.send({
       to: p.bailiff.email,
       fromName: `${org.name} (via Créancia)`,
@@ -160,7 +166,7 @@ async function mailDossier(orgId: string, procedureId: string, actor: string, no
     });
   } catch (e) {
     await recordAudit(orgId, actor, 'dossier.envoi_echec', { procedureId, erreur: (e as Error).message });
-    return;
+    return false;
   }
   await prisma.procedure.update({ where: { id: procedureId }, data: { bailiffMailedAt: now } });
   if (copyToBoss && boss) {
@@ -177,6 +183,7 @@ async function mailDossier(orgId: string, procedureId: string, actor: string, no
       await recordAudit(orgId, actor, 'dossier.copie_echec', { procedureId, erreur: (e as Error).message });
     }
   }
+  return true;
 }
 
 
@@ -187,18 +194,35 @@ async function readSummary(p: string): Promise<Buffer> {
 }
 
 /** Renvoie l'e-mail au commissaire après un échec. */
-export async function resendDossier(orgId: string, procedureId: string, actor: string, opts: { now: Date; transport?: MailTransport }) {
+/** Délai pendant lequel un second clic sur « Renvoyer » ne renvoie rien. */
+const RESEND_GUARD_MS = 2 * 60 * 1000;
+
+export type ResendResult = { ok: true; already: boolean } | { ok: false; error: string };
+
+/** Renvoie l'e-mail au commissaire avec un lien neuf (valable 30 jours). Un double clic n'envoie qu'une fois. */
+export async function resendDossier(
+  orgId: string, procedureId: string, actor: string, opts: { now: Date; transport?: MailTransport },
+): Promise<ResendResult> {
   const p = await prisma.procedure.findFirst({ where: { id: procedureId, organisationId: orgId, ...OPEN } });
-  if (!p) return { ok: false as const, error: 'Procédure introuvable.' };
-  await mailDossier(orgId, procedureId, actor, opts.now, opts.transport ?? getTransport(), false);
-  await recordAudit(orgId, actor, 'dossier.renvoye', { procedureId });
-  return { ok: true as const };
+  if (!p) return { ok: false, error: 'Procédure introuvable.' };
+  return withInvoiceLock(p.invoiceId, async (): Promise<ResendResult> => {
+    const fresh = await prisma.procedure.findUniqueOrThrow({ where: { id: procedureId } });
+    if (fresh.bailiffMailedAt && opts.now.getTime() - fresh.bailiffMailedAt.getTime() < RESEND_GUARD_MS) {
+      return { ok: true, already: true };
+    }
+    const sent = await mailDossier(orgId, procedureId, actor, opts.now, () => opts.transport ?? getTransport(), false);
+    if (!sent) return { ok: false, error: "L'e-mail au commissaire de justice n'a pas pu partir : réessayez dans quelques minutes." };
+    await recordAudit(orgId, actor, 'dossier.renvoye', { procedureId });
+    return { ok: true, already: false };
+  });
 }
 
 /** Archive préparée à la volée pour que le dirigeant la relise avant l'envoi. */
 export async function downloadOwnArchive(orgId: string, invoiceId: string, actor: string, today: ISODate): Promise<Buffer> {
   const org = await prisma.organisation.findUniqueOrThrow({ where: { id: orgId }, include: { bailiff: true } });
-  const { zip } = await buildDossier(orgId, invoiceId, today, org.bailiff ? { name: org.bailiff.name, office: org.bailiff.office } : null);
+  // Même règle que l'envoi : un commissaire désactivé n'est plus destinataire.
+  const bailiff = org.bailiff?.active ? org.bailiff : null;
+  const { zip } = await buildDossier(orgId, invoiceId, today, bailiff ? { name: bailiff.name, office: bailiff.office } : null);
   await recordAudit(orgId, actor, 'dossier.telecharge_dirigeant', { invoiceId });
   return zip;
 }

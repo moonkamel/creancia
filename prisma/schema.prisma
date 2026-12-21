@@ -1,6 +1,7 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  previewFeatures = ["partialIndexes"]
+  output          = "../src/generated/prisma"
 }
 
 datasource db {
@@ -364,6 +365,9 @@ model Procedure {
   bailiffMailedAt DateTime?
   closedAt        DateTime?
   events          ProcedureEvent[]
+
+  /// Une seule procédure ouverte par facture (le verrou de l'envoi le garantit déjà ; la base en est le filet).
+  @@unique([invoiceId], where: raw("(status <> ALL (ARRAY['REGLEE'::\"ProcedureStatus\", 'ABANDONNEE'::\"ProcedureStatus\"]))"), map: "Procedure_invoiceId_open_key")
 }
 
 model ProcedureEvent {

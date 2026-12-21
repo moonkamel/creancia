@@ -1,3 +1,4 @@
+import { disputeConsequence } from '@/domain/dossier';
 import { formatEuros, frDate, groupIban, textToHtml } from '@/domain/compose';
 import type { Cents, ISODate } from '@/domain/types';
 import type { MailTransport } from '@/server/mail/transport';
@@ -99,12 +100,15 @@ export async function notifyBossPayment(
   ]);
 }
 
-export async function notifyBossDisputeDuringProcedure(transport: MailTransport, to: string, d: { clientName: string; invoiceId: string; invoiceNumber: string }) {
+export async function notifyBossDisputeDuringProcedure(
+  transport: MailTransport, to: string, d: { clientName: string; invoiceId: string; invoiceNumber: string; procedureType: string },
+) {
   await send(transport, to, 'Créancia', `Urgent : ${d.clientName} conteste la facture ${d.invoiceNumber}`, [
     'Bonjour,',
-    `Prévenez votre commissaire de justice : votre client conteste la facture, la procédure sans juge n’est plus possible.`,
+    `Prévenez votre commissaire de justice : votre client conteste la facture, ${disputeConsequence(d.procedureType)}.`,
     `${d.clientName} vient de signaler un problème sur la facture ${d.invoiceNumber}, dont le dossier est chez votre commissaire de justice.`,
     `Voir la facture : ${appUrl(`/factures/${d.invoiceId}`)}`,
     SIGN_OFF,
   ]);
 }
+

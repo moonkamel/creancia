@@ -147,7 +147,7 @@ export async function buildDossier(
     try {
       contents.push(await readFile(p.filePath));
     } catch {
-      throw new Error(`La pièce « ${p.originalName} » est introuvable sur le serveur : ajoutez-la de nouveau.`);
+      throw new DossierError(`La pièce « ${p.originalName} » est introuvable sur le serveur : ajoutez-la de nouveau.`);
     }
   }
   const entries = planEntries(inv.proofPieces);
@@ -170,4 +170,12 @@ export async function buildDossier(
   pieces.forEach((_, i) => zip.file(entries[i + 2].fileName, contents[i]));
   const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
   return { zip: buffer, summaryPdf: pdf, entries };
+}
+
+/** Erreur dont le message s'adresse au dirigeant tel quel. */
+export class DossierError extends Error {}
+
+/** Message montré au dirigeant : jamais le texte technique d'une erreur imprévue. */
+export function dossierErrorMessage(e: unknown): string {
+  return e instanceof DossierError ? e.message : "L'envoi n'a pas abouti : réessayez. Si le problème continue, écrivez-nous.";
 }

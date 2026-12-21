@@ -1,4 +1,4 @@
-import { PROCEDURE_STATUS_LABELS, nextStatuses, type ProcedureStatus } from '@/domain/dossier';
+import { PROCEDURE_STATUS_LABELS, disputeConsequence, nextStatuses, type ProcedureStatus } from '@/domain/dossier';
 import { PROCEDURE_REASONS, type Procedure } from '@/domain/routing';
 import { formatDate } from '@/lib/format';
 import { addProcedureEventAction, resendDossierAction } from './dossier/actions';
@@ -15,21 +15,31 @@ export interface ProcedureBlockData {
 
 const parisDate = (d: Date) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'long' }).format(d);
 
-export function ProcedureBlock({ p, disputeAfter, error, today }: { p: ProcedureBlockData; disputeAfter: boolean; error: string | null; today: string }) {
+export function ProcedureBlock({
+  p, disputeAfter, error, notice, today,
+}: { p: ProcedureBlockData; disputeAfter: boolean; error: string | null; notice: string | null; today: string }) {
+  const open = p.status !== 'REGLEE' && p.status !== 'ABANDONNEE';
   const next = nextStatuses(p.status);
   return (
     <div className="card stack" data-testid="procedure">
       <h2>Chez le commissaire de justice</h2>
       {disputeAfter && (
         <p role="alert" className="error">
-          Votre client conteste la facture depuis l&apos;envoi du dossier : prévenez votre commissaire de justice, la procédure sans juge n&apos;est plus possible.
+          Votre client conteste la facture depuis l&apos;envoi du dossier : prévenez votre commissaire de justice, {disputeConsequence(p.type)}.
         </p>
       )}
       <p>
         Dossier transmis le {parisDate(p.sentAt)} à <strong>{p.bailiff.name}</strong>, {p.bailiff.office}.
       </p>
       <p className="muted">{PROCEDURE_REASONS[p.type as Procedure] ?? ''}</p>
-      {!p.mailed && (
+      {notice && <p role="status" className="callout">{notice}</p>}
+      {open && p.mailed && (
+        <form action={resendDossierAction.bind(null, p.id)} className="stack">
+          <p className="muted">Le lien envoyé au commissaire de justice reste valable 30 jours : renvoyez-le s&apos;il en a besoin.</p>
+          <button type="submit" className="secondary">Renvoyer au commissaire</button>
+        </form>
+      )}
+      {open && !p.mailed && (
         <div className="callout stack">
           <p>L&apos;e-mail au commissaire de justice n&apos;est pas parti.</p>
           <form action={resendDossierAction.bind(null, p.id)}>

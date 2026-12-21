@@ -40,7 +40,7 @@ async function OnlinePayment({ orgId, accountId, enabled, back }: { orgId: strin
   );
 }
 
-async function BailiffChoice({ current, saved }: { current: string | null; saved: boolean }) {
+async function BailiffChoice({ current, saved, unknown }: { current: string | null; saved: boolean; unknown: boolean }) {
   const bailiffs = await listActiveBailiffs();
   if (bailiffs.length === 0) return <p>Aucun commissaire de justice partenaire n&apos;est encore disponible.</p>;
   return (
@@ -57,6 +57,7 @@ async function BailiffChoice({ current, saved }: { current: string | null; saved
       </select>
       <button type="submit">Enregistrer</button>
       {saved && <p role="status">Commissaire de justice enregistré.</p>}
+      {unknown && <p role="alert" className="error">Ce commissaire de justice n&apos;est plus disponible : choisissez-en un autre.</p>}
     </form>
   );
 }
@@ -81,7 +82,7 @@ export default async function ReglagesPage({ searchParams }: { searchParams: Pro
       <h2>Paiement en ligne</h2>
       <OnlinePayment orgId={o.id} accountId={o.stripeAccountId} enabled={o.stripeChargesEnabled} back={stripe === 'retour'} />
       <h2>Commissaire de justice</h2>
-      <BailiffChoice current={o.bailiffId} saved={commissaire === 'ok'} />
+      <BailiffChoice current={o.bailiffId} saved={commissaire === 'ok'} unknown={commissaire === 'inconnu'} />
     </section>
   );
 }

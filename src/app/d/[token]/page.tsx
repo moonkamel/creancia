@@ -135,7 +135,7 @@ export default async function DebtorPage({
           </details>
           <details className="card">
             <summary>Signaler un problème sur cette facture</summary>
-            <p className="muted">Prestation non livrée, non conforme, déjà payée… {v.orgName} sera prévenue et les relances s&apos;arrêteront.</p>
+            <p className="muted">Prestation non livrée, non conforme, déjà payée… votre message sera transmis à {v.orgName} et les relances s&apos;arrêteront.</p>
             <DisputeForm token={token} />
           </details>
         </>

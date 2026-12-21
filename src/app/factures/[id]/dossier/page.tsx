@@ -18,7 +18,7 @@ export default async function DossierPage({
   const { id } = await params;
   const { erreur } = await searchParams;
   const { organisation } = await requireOrganisation();
-  const preview = await getDossierPreview(organisation.id, id, todayParis()).catch(() => null);
+  const preview = await getDossierPreview(organisation.id, id, todayParis());
   if (!preview) notFound();
   const { assessment, view, bailiff, entries } = preview;
   const total = view.charges ? view.charges.totalDue : view.outstanding;

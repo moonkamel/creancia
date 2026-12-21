@@ -3,8 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { isValidISODate, todayParis } from '@/domain/dates';
-import { PROCEDURE_STATUS_ORDER, type ProcedureStatus } from '@/domain/dossier';
+import { PROCEDURE_STATUS_ORDER, confirmationError, type ProcedureStatus } from '@/domain/dossier';
 import { prisma } from '@/server/db';
+import { dossierErrorMessage } from '@/server/procedure/archive';
 import { addProcedureEvent, resendDossier, sendDossier } from '@/server/procedure/service';
 import { requireOrganisation } from '@/server/session';
 
@@ -15,13 +16,15 @@ export async function sendDossierAction(invoiceId: string, formData: FormData): 
   const { user, organisation } = await requireOrganisation();
   const own = await prisma.invoice.findFirst({ where: { id: invoiceId, organisationId: organisation.id }, select: { id: true } });
   if (!own) redirect('/');
-  if (formData.get('confirm') !== 'oui') redirect(back(invoiceId, 'erreur', "Cochez la case pour confirmer l'envoi."));
+  const unconfirmed = confirmationError(formData.get('confirm'));
+  if (unconfirmed) redirect(back(invoiceId, 'erreur', unconfirmed));
   let target: string;
   try {
     const r = await sendDossier(organisation.id, invoiceId, user.email, { today: todayParis(), now: new Date() });
     target = r.ok ? `/factures/${invoiceId}?dossier=envoye` : back(invoiceId, 'erreur', r.reasons.join(' '));
   } catch (e) {
-    target = back(invoiceId, 'erreur', (e as Error).message);
+    console.error('Envoi du dossier :', e);
+    target = back(invoiceId, 'erreur', dossierErrorMessage(e));
   }
   revalidatePath(`/factures/${invoiceId}`);
   revalidatePath('/');
@@ -53,7 +56,7 @@ export async function addProcedureEventAction(procedureId: string, formData: For
 
 export async function resendDossierAction(procedureId: string): Promise<void> {
   const { user, organisation, invoiceId } = await ownProcedure(procedureId);
-  await resendDossier(organisation.id, procedureId, user.email, { now: new Date() });
+  const r = await resendDossier(organisation.id, procedureId, user.email, { now: new Date() });
   revalidatePath(`/factures/${invoiceId}`);
-  redirect(`/factures/${invoiceId}`);
+  redirect(`/factures/${invoiceId}?renvoi=${encodeURIComponent(r.ok ? 'ok' : r.error)}`);
 }

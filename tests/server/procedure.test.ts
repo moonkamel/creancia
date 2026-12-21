@@ -1,24 +1,23 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as downloadArchive } from '@/app/k/[token]/archive/route';
 import DossierLinkPage from '@/app/k/[token]/page';
 import { prisma } from '@/server/db';
 import { reportDispute } from '@/server/debtor/actions';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
 import { recordStripePayment } from '@/server/payments/record';
-import { addProcedureEvent, resendDossier, sendDossier } from '@/server/procedure/service';
+import { addProcedureEvent, getDossierPreview, resendDossier, sendDossier } from '@/server/procedure/service';
 import { runReminderTick } from '@/server/reminders/engine';
 import { addPayment } from '@/server/repos/invoices';
 import { ensureScenario, setActivation } from '@/server/repos/scenarios';
 import { signDossierToken, verifyDebtorToken, verifyDossierToken, verifyToken } from '@/server/tokens';
 import { createOrg, resetDb } from '../helpers/db';
+import { BAILIFF, BOSS, setupProcedureFixture } from '../helpers/procedure-fixture';
 
 const TODAY = '2026-11-20';
 const NOW = new Date('2026-11-20T09:00:00Z');
-const BOSS = 'marie@atelier.fr';
-const BAILIFF = 'alpha@exemple.test';
 let sent: OutgoingMail[];
 let failFor: string | null;
 const transport: MailTransport = {
@@ -30,47 +29,7 @@ const transport: MailTransport = {
 };
 const opts = { today: TODAY, now: NOW, transport };
 
-async function setup() {
-  await prisma.bailiff.deleteMany();
-  await prisma.referenceRate.createMany({
-    data: [
-      { start: '2026-01-01', bceRefiPct: 2.15, legalRateProPct: 3 },
-      { start: '2026-07-01', bceRefiPct: 2.4, legalRateProPct: 3 },
-    ],
-  });
-  const bailiff = await prisma.bailiff.create({ data: { name: 'Maître Alpha', office: 'Étude Alpha, Lyon', email: BAILIFF } });
-  const org = await createOrg({ commercant: 'OUI' });
-  await prisma.organisation.update({ where: { id: org.id }, data: { iban: 'FR7630006000011234567890189', bailiffId: bailiff.id } });
-  await prisma.user.create({ data: { email: BOSS, organisationId: org.id } });
-  await ensureScenario(org.id);
-  await setActivation(org.id, true);
-  const client = await prisma.client.create({ data: { organisationId: org.id, name: 'Studio Néon', email: 'compta@neon.fr', commercant: 'OUI' } });
-  const invoice = await prisma.invoice.create({
-    data: { organisationId: org.id, clientId: client.id, number: 'F-1011', issueDate: '2026-09-01', dueDate: '2026-10-01', amountTtc: 1230000 },
-  });
-  const dir = path.join(process.env.UPLOAD_DIR ?? './uploads/test', org.id);
-  mkdirSync(dir, { recursive: true });
-  for (const type of ['FACTURE', 'PREUVE_RECEPTION'] as const) {
-    const filePath = path.join(dir, `${type}.pdf`);
-    writeFileSync(filePath, `%PDF- ${type}`);
-    await prisma.proofPiece.create({ data: { invoiceId: invoice.id, type, filePath, originalName: `${type}.pdf`, source: 'UTILISATEUR' } });
-  }
-  const step = await prisma.scenarioStep.findFirstOrThrow({ where: { scenario: { organisationId: org.id }, kind: 'RELANCE' } });
-  const constat = await prisma.scenarioStep.findFirstOrThrow({ where: { scenario: { organisationId: org.id }, kind: 'CONSTAT' } });
-  await prisma.message.create({
-    data: {
-      organisationId: org.id, invoiceId: invoice.id, stepId: constat.id, kind: 'CONSTAT', status: 'ENVOYE',
-      subject: 's', body: 'b', aiUsed: false, requiresApproval: false, plannedFor: '2026-10-02', sentAt: new Date('2026-10-02T08:00:00Z'),
-    },
-  });
-  const planned = await prisma.message.create({
-    data: {
-      organisationId: org.id, invoiceId: invoice.id, stepId: step.id, kind: 'RELANCE', status: 'PLANIFIE',
-      subject: 's', body: 'b', aiUsed: false, requiresApproval: false, plannedFor: '2026-11-21',
-    },
-  });
-  return { org, client, invoice, bailiff, planned };
-}
+const setup = setupProcedureFixture;
 
 const inFlight = (invoiceId: string) =>
   prisma.message.count({ where: { invoiceId, status: { in: ['PLANIFIE', 'A_VALIDER', 'APPROUVE', 'REPORTE'] } } });
@@ -223,5 +182,98 @@ describe('envoi du dossier au commissaire de justice', () => {
 
     const bad = await downloadArchive(new Request('http://localhost/k/x/archive', { method: 'POST' }), { params: Promise.resolve({ token: 'faux.jeton' }) });
     expect(bad.status).toBe(404);
+  });
+});
+
+describe('renvoi et lien du commissaire (points reportés)', () => {
+  beforeEach(async () => {
+    await resetDb();
+    sent = [];
+    failFor = null;
+  });
+
+  it("renvoi en échec : erreur claire, pas de « renvoyé » au journal", async () => {
+    const { org, invoice } = await setup();
+    await sendDossier(org.id, invoice.id, BOSS, opts);
+    const proc = await prisma.procedure.findFirstOrThrow();
+    failFor = BAILIFF;
+    const r = await resendDossier(org.id, proc.id, BOSS, { now: new Date('2026-11-21T09:00:00Z'), transport });
+    expect(r).toEqual({ ok: false, error: "L'e-mail au commissaire de justice n'a pas pu partir : réessayez dans quelques minutes." });
+    expect(await prisma.auditEvent.count({ where: { action: 'dossier.renvoye' } })).toBe(0);
+  });
+
+  it('double clic sur « Renvoyer » : un seul e-mail', async () => {
+    const { org, invoice } = await setup();
+    await sendDossier(org.id, invoice.id, BOSS, opts);
+    const proc = await prisma.procedure.findFirstOrThrow();
+    sent = [];
+    const later = new Date('2026-12-25T09:00:00Z');
+    const [a, b] = await Promise.all([
+      resendDossier(org.id, proc.id, BOSS, { now: later, transport }),
+      resendDossier(org.id, proc.id, BOSS, { now: later, transport }),
+    ]);
+    expect(a.ok && b.ok).toBe(true);
+    expect(sent.filter((m) => m.to === BAILIFF)).toHaveLength(1);
+  });
+
+  it('renvoi après 30 jours : le nouveau lien est valable', async () => {
+    const { org, invoice } = await setup();
+    await sendDossier(org.id, invoice.id, BOSS, opts);
+    const proc = await prisma.procedure.findFirstOrThrow();
+    sent = [];
+    const later = new Date('2027-01-05T09:00:00Z');
+    expect((await resendDossier(org.id, proc.id, BOSS, { now: later, transport })).ok).toBe(true);
+    const link = /\/k\/(\S+)/.exec(sent.find((m) => m.to === BAILIFF)!.text)![1];
+    expect(verifyDossierToken(link, new Date('2027-01-20T09:00:00Z'))).toEqual({ procedureId: proc.id });
+  });
+
+  it('transport absent : la procédure est créée et l’échec est journalisé, sans exception', async () => {
+    const { org, invoice } = await setup();
+    vi.stubEnv('MAIL_TRANSPORT', 'brevo');
+    vi.stubEnv('BREVO_API_KEY', '');
+    try {
+      const r = await sendDossier(org.id, invoice.id, BOSS, { today: TODAY, now: NOW });
+      expect(r.ok).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(await prisma.auditEvent.count({ where: { action: 'dossier.envoi_echec' } })).toBe(1);
+  });
+
+  it('procédure close : le lien du commissaire ne sert plus le dossier', async () => {
+    const { org, invoice } = await setup();
+    await sendDossier(org.id, invoice.id, BOSS, opts);
+    const proc = await prisma.procedure.findFirstOrThrow();
+    await prisma.procedure.update({ where: { id: proc.id }, data: { status: 'ABANDONNEE' } });
+    const token = signDossierToken(proc.id);
+    const res = await downloadArchive(new Request('http://localhost/k/x/archive', { method: 'POST' }), { params: Promise.resolve({ token }) });
+    expect(res.status).toBe(410);
+    const page = JSON.stringify(await DossierLinkPage({ params: Promise.resolve({ token }) }));
+    expect(page).toContain('Ce dossier est clos');
+  });
+});
+
+describe('aperçu du dossier', () => {
+  beforeEach(async () => {
+    await resetDb();
+  });
+  it("facture d'une autre entreprise : null ; facture de l'entreprise : aperçu", async () => {
+    const { org, invoice } = await setup();
+    const other = await createOrg({ siren: '552100554' });
+    expect(await getDossierPreview(other.id, invoice.id, TODAY)).toBeNull();
+    expect((await getDossierPreview(org.id, invoice.id, TODAY))?.assessment.ready).toBe(true);
+  });
+});
+
+describe('une seule procédure ouverte par facture', () => {
+  beforeEach(async () => {
+    await resetDb();
+  });
+  it('la base refuse une seconde procédure ouverte, pas une procédure close', async () => {
+    const { org, invoice, bailiff } = await setup();
+    const data = { organisationId: org.id, invoiceId: invoice.id, type: 'L126', bailiffId: bailiff.id, archivePath: 'a', summaryPath: 's', sentAt: NOW, sentBy: BOSS };
+    await prisma.procedure.create({ data: { ...data, status: 'ABANDONNEE' } });
+    await prisma.procedure.create({ data: { ...data, status: 'ENVOYEE' } });
+    await expect(prisma.procedure.create({ data: { ...data, status: 'COMMANDEMENT_SIGNIFIE' } })).rejects.toThrow();
   });
 });
