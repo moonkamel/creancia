@@ -59,7 +59,7 @@
 
 ---
 
-### Tâche 1 : schéma et réglages de l'entreprise
+### Task 1: schéma et réglages de l'entreprise
 
 **Files :**
 - Modify : `prisma/schema.prisma`, `tests/helpers/db.ts`, `.env.example`
@@ -95,7 +95,7 @@
 - [ ] **Étape 4 :** les tests de l'étape 2 passent, et `npx vitest run` est entièrement au vert.
 - [ ] **Étape 5 : commit** `feat: réglages de l'entreprise et schéma des relances`.
 
-### Tâche 2 : scénario par défaut et choix de l'étape
+### Task 2: scénario par défaut et choix de l'étape
 
 **Files :** Create `src/domain/scenario.ts`. Test : `tests/domain/scenario.test.ts`.
 
@@ -132,7 +132,7 @@
 - [ ] **Étape 4 :** les tests passent.
 - [ ] **Étape 5 : commit** `feat: scénario de relance par défaut et choix de l'étape`.
 
-### Tâche 3 : blocages et garde-fous
+### Task 3: blocages et garde-fous
 
 **Files :** Create `src/domain/reminder-rules.ts` et `src/domain/guards.ts`. Tests : `tests/domain/reminder-rules.test.ts` et `tests/domain/guards.test.ts`.
 
@@ -165,7 +165,7 @@
 - [ ] **Étape 4 :** les tests passent.
 - [ ] **Étape 5 : commit** `feat: blocages des relances et garde-fous de rédaction`.
 
-### Tâche 4 : composition du message
+### Task 4: composition du message
 
 **Files :** Create `src/domain/compose.ts`. Test : `tests/domain/compose.test.ts`.
 
@@ -201,7 +201,7 @@
 - [ ] **Étape 4 :** les tests passent.
 - [ ] **Étape 5 : commit** `feat: composition des relances avec mentions injectées par le code`.
 
-### Tâche 5 : rédaction par l'IA avec repli
+### Task 5: rédaction par l'IA avec repli
 
 **Files :** Create `src/server/ai/writer.ts`. Test : `tests/server/writer.test.ts`. Dépendance : `npm install @anthropic-ai/sdk`.
 
@@ -231,7 +231,7 @@
 - [ ] **Étape 4 :** les tests passent et `tsc` ne signale rien.
 - [ ] **Étape 5 : commit** `feat: rédaction des relances par l'IA avec repli sur le modèle validé`.
 
-### Tâche 6 : transport d'e-mail
+### Task 6: transport d'e-mail
 
 **Files :** Create `src/server/mail/transport.ts`. Modify `src/server/mailer.ts`. Tests : `tests/server/transport.test.ts`, et `tests/server/mailer.test.ts` doit toujours passer.
 
@@ -254,7 +254,7 @@
 - [ ] **Étape 4 :** `npx vitest run` est entièrement au vert, `mailer.test.ts` compris.
 - [ ] **Étape 5 : commit** `feat: transport d'e-mail Brevo et transport fichier`.
 
-### Tâche 7 : liens signés
+### Task 7: liens signés
 
 **Files :** Create `src/server/tokens.ts`. Test : `tests/server/tokens.test.ts`.
 
@@ -275,7 +275,7 @@
 - [ ] **Étape 4 :** les tests passent.
 - [ ] **Étape 5 : commit** `feat: liens signés pour les validations en un geste`.
 
-### Tâche 8 : moteur de relances
+### Task 8: moteur de relances
 
 **Files :** Create `src/server/repos/scenarios.ts`, `src/server/reminders/engine.ts`, `src/server/reminders/notify.ts`, `src/server/reminders/status.ts`. Tests : `tests/server/scenarios.test.ts` et `tests/server/engine.test.ts`.
 
@@ -322,7 +322,7 @@
 - [ ] **Étape 4 :** les tests passent et `npx vitest run` est entièrement au vert.
 - [ ] **Étape 5 : commit** `feat: moteur de relances avec préavis, validation et arrêt automatique`.
 
-### Tâche 9 : pages de validation en un geste
+### Task 9: pages de validation en un geste
 
 **Files :** Create `src/app/v/[token]/page.tsx`, `src/app/v/[token]/actions.ts`, `src/server/reminders/decisions.ts`. Test : `tests/server/decisions.test.ts`.
 
@@ -349,7 +349,7 @@
 - [ ] **Étape 4 :** les tests passent.
 - [ ] **Étape 5 : commit** `feat: validation, refus et « déjà payée » en un geste depuis l'e-mail`.
 
-### Tâche 10 : écrans relances, fiche facture et tableau de bord
+### Task 10: écrans relances, fiche facture et tableau de bord
 
 **Files :** Create `src/app/relances/page.tsx`, `src/app/relances/StepsForm.tsx`, `src/app/relances/actions.ts`. Modify `src/app/factures/[id]/page.tsx`, `src/app/factures/[id]/actions.ts`, `src/app/factures/[id]/Forms.tsx`, `src/app/page.tsx`, `src/app/layout.tsx`, `src/app/globals.css`. Create `src/app/clients/[id]/email-action.ts`, ou ajouter l'action à `clients/[id]/actions.ts`.
 
@@ -377,7 +377,7 @@
 - [ ] **Étape 3 :** vérification visuelle rapide en 390 px de large (Playwright, capture pour soi) de `/relances` et de la fiche facture.
 - [ ] **Étape 4 : commit** `feat: écrans des relances, historique sur la fiche facture, actions à valider`.
 
-### Tâche 11 : planification
+### Task 11: planification
 
 **Files :** Create `src/worker.ts`, `scripts/tick.ts`. Modify `package.json` (scripts `worker` = `tsx src/worker.ts` et `tick` = `tsx scripts/tick.ts`), `README.md`. Test : `tests/server/worker.test.ts`. Dépendance : `npm install pg-boss`.
 
@@ -392,7 +392,7 @@
 - [ ] **Étape 4 :** le test passe et `npx tsc --noEmit` ne signale rien.
 - [ ] **Étape 5 : commit** `feat: planification horaire des relances avec pg-boss`.
 
-### Tâche 12 : parcours de bout en bout
+### Task 12: parcours de bout en bout
 
 **Files :** Create `tests/e2e/relances.spec.ts`, `tests/fixtures/factures-relances.csv`. Modify `tests/e2e/global-setup.ts` si besoin, et `tests/e2e/session.ts` (option `iban`).
 
