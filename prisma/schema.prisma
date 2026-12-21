@@ -24,6 +24,25 @@ enum ProofType {
   AUTRE
 }
 
+enum StepKind {
+  RAPPEL
+  CONSTAT
+  RELANCE
+  RELANCE_FERME
+  MISE_EN_DEMEURE
+}
+
+enum MessageStatus {
+  PLANIFIE
+  A_VALIDER
+  APPROUVE
+  REPORTE
+  ENVOI_EN_COURS
+  ENVOYE
+  ANNULE
+  ECHEC
+}
+
 enum Tone {
   CORDIAL
   NEUTRE
@@ -40,11 +59,18 @@ model Organisation {
   paymentTermsDays Int              @default(30)
   contractRatePct  Float?
   tone             Tone             @default(CORDIAL)
+  iban                   String?
+  bic                    String?
+  signature              String           @default("")
+  replyToEmail           String?
+  approvalThresholdCents Int              @default(500000)
   createdAt        DateTime         @default(now())
   users            User[]
   clients          Client[]
   invoices         Invoice[]
   auditEvents      AuditEvent[]
+  scenario         Scenario?
+  messages         Message[]
 }
 
 // Tables attendues par l'adaptateur Prisma d'Auth.js, plus le lien vers l'entreprise.
@@ -117,7 +143,10 @@ model Invoice {
   dueDate        String
   amountTtc      Int
   contested      Boolean      @default(false)
+  remindersPaused      Boolean @default(false)
+  remindersResumedPaid Int     @default(0)
   payments       Payment[]
+  messages       Message[]
   proofPieces    ProofPiece[]
 
   @@unique([organisationId, number])
@@ -157,4 +186,56 @@ model AuditEvent {
   action         String
   payload        Json
   createdAt      DateTime     @default(now())
+}
+
+model Scenario {
+  id             String         @id @default(cuid())
+  organisationId String         @unique
+  organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  activatedAt    DateTime?
+  steps          ScenarioStep[]
+}
+
+model ScenarioStep {
+  id              String    @id @default(cuid())
+  scenarioId      String
+  scenario        Scenario  @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  kind            StepKind
+  offsetDays      Int
+  enabled         Boolean   @default(true)
+  subjectTemplate String
+  bodyTemplate    String
+  messages        Message[]
+
+  @@unique([scenarioId, kind])
+}
+
+model Message {
+  id                  String        @id @default(cuid())
+  organisationId      String
+  organisation        Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId           String
+  invoice             Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  stepId              String
+  step                ScenarioStep  @relation(fields: [stepId], references: [id])
+  kind                StepKind
+  status              MessageStatus
+  subject             String
+  body                String
+  text                String        @default("")
+  html                String        @default("")
+  aiUsed              Boolean
+  requiresApproval    Boolean
+  plannedFor          String
+  noticeDate          String?
+  approvalRequestedAt DateTime?
+  decidedAt           DateTime?
+  decidedBy           String?
+  sentAt              DateTime?
+  providerId          String?
+  cancelReason        String?
+  error               String?
+  createdAt           DateTime      @default(now())
+
+  @@unique([invoiceId, stepId])
 }

@@ -1,0 +1,36 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { recordAudit } from '@/server/audit';
+import { parseFrenchAmount } from '@/server/import/csv';
+import { SettingsError, updateSettings, type Tone } from '@/server/repos/settings';
+import { requireOrganisation } from '@/server/session';
+
+export type SettingsState = { error: string | null; field?: string; ok?: boolean };
+
+export async function saveSettingsAction(_: SettingsState, formData: FormData): Promise<SettingsState> {
+  const { user, organisation } = await requireOrganisation();
+  const get = (k: string) => String(formData.get(k) ?? '');
+  let threshold: number;
+  try {
+    threshold = parseFrenchAmount(get('threshold'));
+  } catch {
+    return { error: 'Montant illisible.', field: 'approvalThresholdCents' };
+  }
+  try {
+    await updateSettings(organisation.id, {
+      iban: get('iban') || null,
+      bic: get('bic') || null,
+      signature: get('signature'),
+      replyToEmail: get('replyToEmail') || null,
+      approvalThresholdCents: threshold,
+      tone: get('tone') as Tone,
+    });
+  } catch (e) {
+    if (e instanceof SettingsError) return { error: e.message, field: e.field };
+    throw e;
+  }
+  await recordAudit(organisation.id, user.email, 'REGLAGES_MODIFIES', {});
+  revalidatePath('/reglages');
+  return { error: null, ok: true };
+}
