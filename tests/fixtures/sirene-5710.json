@@ -1,0 +1,15 @@
+{
+  "header": { "statut": 200, "message": "ok" },
+  "uniteLegale": {
+    "siren": "732829320",
+    "periodesUniteLegale": [
+      {
+        "dateFin": null,
+        "denominationUniteLegale": "ATELIER VERT",
+        "categorieJuridiqueUniteLegale": "5710",
+        "nicSiegeUniteLegale": "00015",
+        "etatAdministratifUniteLegale": "A"
+      }
+    ]
+  }
+}

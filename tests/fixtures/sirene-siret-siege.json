@@ -1,0 +1,13 @@
+{
+  "header": { "statut": 200, "message": "ok" },
+  "etablissement": {
+    "siret": "73282932000015",
+    "adresseEtablissement": {
+      "numeroVoieEtablissement": "12",
+      "typeVoieEtablissement": "RUE",
+      "libelleVoieEtablissement": "DES LILAS",
+      "codePostalEtablissement": "69003",
+      "libelleCommuneEtablissement": "LYON"
+    }
+  }
+}
