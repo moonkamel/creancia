@@ -50,6 +50,14 @@ Le planificateur relit aussi chez Stripe les paiements des 21 derniers jours ava
 
 Les tests n'appellent jamais Stripe (fausse passerelle, webhooks signés localement). Un essai réel en mode test Stripe (compte connecté, paiement par carte de test, réception du webhook) reste à faire hors de cet environnement, où api.stripe.com n'est pas joignable.
 
+## Commissaire de justice et procédures
+
+- **Commissaires partenaires** : la liste est gérée par Créancia, jamais versionnée. Copier `config/commissaires.exemple.json` en `config/commissaires.json` (ignoré par git), le remplir, puis `npm run commissaires -- config/commissaires.json`. Les commissaires absents du fichier sont désactivés. Chaque entreprise choisit le sien dans les réglages.
+- **Dossier** : depuis une facture prête (procédure sans juge, injonction de payer), « Préparer le dossier » montre les blocages, les avertissements et les pièces ; le dirigeant télécharge l'archive pour la relire, coche la confirmation et envoie. Le commissaire reçoit un e-mail avec l'archive et un lien `/k/…` valable 30 jours. Les relances s'arrêtent tant que la procédure est ouverte.
+- **Webhook Brevo** : déclarer l'URL `https://<domaine>/api/brevo/webhook` pour les événements `delivered`, `hard_bounce`, `invalid_email` et `blocked`, avec l'authentification « Bearer » et le jeton `BREVO_WEBHOOK_TOKEN`. Une relance remise devient une preuve de réception ; un rejet prévient le dirigeant.
+- **BODACC** : chaque client avec SIREN est contrôlé une fois par semaine par le moteur de relances ; une ouverture de procédure collective arrête les relances et prévient le dirigeant. `CREANCIA_BODACC=off` désactive ce contrôle (tests uniquement : ne jamais le laisser en production). Les noms de champs ont été écrits d'après la documentation : les vérifier une fois sur une vraie réponse, hors de cet environnement.
+- **À faire valider par le juriste** : la remise d'une relance vaut-elle preuve de réception de la facture ; la mise en demeure conseillée mais non exigée avant la procédure sans juge ; le contenu de la fiche de synthèse transmise au commissaire.
+
 ## Tests
 
 ```bash

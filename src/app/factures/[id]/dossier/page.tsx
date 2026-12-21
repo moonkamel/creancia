@@ -65,7 +65,7 @@ export default async function DossierPage({
       <div className="card stack">
         <h2>Contenu du dossier</h2>
         <ol className="muted">
-          {entries.map((e) => <li key={e.fileName}>{e.label} <span className="nowrap">({e.fileName})</span></li>)}
+          {entries.map((e) => <li key={e.fileName}>{e.label} <span className="break-anywhere">({e.fileName})</span></li>)}
         </ol>
         <form method="post" action={`/factures/${id}/dossier/archive`}>
           <button type="submit" className="secondary">Télécharger le dossier pour le relire</button>

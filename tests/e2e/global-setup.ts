@@ -12,6 +12,11 @@ export default async function globalSetup() {
   await client.query(
     'TRUNCATE "ProcedureEvent","Procedure","Installment","PaymentPlan","Dispute","Message","ScenarioStep","Scenario","AuditEvent","ProofPiece","Payment","Invoice","Client","Session","Account","VerificationToken","User","Organisation","ReferenceRate" CASCADE',
   );
+  // Commissaire fictif proposé dans les réglages (la table n'est jamais vidée : elle est gérée par Créancia).
+  await client.query(
+    `INSERT INTO "Bailiff"(id,name,office,email,active) VALUES ('bailiff_e2e','Maître Test','Étude Exemple','maitre.test@etude-exemple.test',true)
+     ON CONFLICT (email) DO UPDATE SET active = true`,
+  );
   await client.end();
   rmSync(process.env.UPLOAD_DIR ?? './uploads/test', { recursive: true, force: true });
 }
