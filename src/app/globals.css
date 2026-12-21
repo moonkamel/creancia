@@ -48,3 +48,4 @@ details summary { cursor: pointer; color: #1f5eff; }
 .topnav { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 0; }
 .topnav a { color: inherit; text-decoration: none; }
 .topnav .row { gap: 16px; }
+.message-text { white-space: pre-wrap; font-family: inherit; margin: 0; }

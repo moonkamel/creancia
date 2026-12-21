@@ -50,3 +50,16 @@ export function reminderBlock(i: BlockInput): BlockReason | null {
 export function requiresApproval(kind: StepKind, amountTtc: Cents, thresholdCents: Cents): boolean {
   return kind === 'MISE_EN_DEMEURE' || amountTtc > thresholdCents;
 }
+
+export type MessageStatus = 'PLANIFIE' | 'A_VALIDER' | 'APPROUVE' | 'REPORTE' | 'ENVOI_EN_COURS' | 'ENVOYE' | 'ANNULE' | 'ECHEC';
+
+export const MESSAGE_STATUS_LABELS: Record<MessageStatus, string> = {
+  PLANIFIE: 'Prévue',
+  A_VALIDER: 'À valider',
+  APPROUVE: 'Approuvée',
+  REPORTE: 'Reportée (sans réponse)',
+  ENVOI_EN_COURS: 'Envoi en cours',
+  ENVOYE: 'Envoyée',
+  ANNULE: 'Annulée',
+  ECHEC: "Échec d'envoi",
+};
