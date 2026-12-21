@@ -6,6 +6,7 @@ import { approveMessage } from '@/server/reminders/decisions';
 import { getReminderStatus } from '@/server/reminders/status';
 import { addPayment } from '@/server/repos/invoices';
 import { ensureScenario, setActivation } from '@/server/repos/scenarios';
+import type { PaidSession, PaymentGateway } from '@/server/payments/gateway';
 import { verifyDebtorToken } from '@/server/tokens';
 import { createOrg, resetDb } from '../helpers/db';
 
@@ -368,3 +369,92 @@ describe('runReminderTick', () => {
     expect(s.next).toEqual({ kind: 'RAPPEL', plannedFor: '2026-09-26' });
   });
 });
+
+describe('synchronisation Stripe avant envoi', () => {
+  let sessions: PaidSession[];
+  let down: boolean;
+  const gateway: PaymentGateway = {
+    async createAccount() { return 'acct_x'; },
+    async onboardingLink() { return 'https://connect.example'; },
+    async chargesEnabled() { return true; },
+    async createCheckout() { return { url: 'https://checkout.example', sessionId: 'cs_x' }; },
+    async listPaidSessions() {
+      if (down) throw new Error('Stripe injoignable');
+      return sessions;
+    },
+  };
+  const stripeTick = (today: string, g: PaymentGateway | null = gateway) =>
+    runReminderTick({ today, now: new Date(`${today}T08:00:00Z`), transport, draft: null, gateway: g });
+  const alerts = () => toBoss().filter((m) => m.subject.includes('Paiements Stripe non synchronisés'));
+
+  beforeEach(async () => {
+    await resetDb();
+    sent = [];
+    failFor = null;
+    sessions = [];
+    down = false;
+  });
+
+  async function stripeOrg() {
+    const s = await setup();
+    await prisma.organisation.update({
+      where: { id: s.org.id },
+      data: { stripeAccountId: 'acct_1', stripeChargesEnabled: true, stripeSyncedAt: new Date('2026-09-23T08:00:00Z') },
+    });
+    return s;
+  }
+
+  it('synchronisation trop ancienne : rien ne part, une alerte par jour, envoi au retour de Stripe', async () => {
+    await stripeOrg();
+    down = true;
+    await stripeTick('2026-09-25');
+    expect((await messages())[0].status).toBe('PLANIFIE');
+    expect(alerts()).toHaveLength(0);
+    sent = [];
+    const r = await stripeTick('2026-09-26');
+    expect(r.sent).toBe(0);
+    expect(r.deferred).toBe(1);
+    expect((await messages())[0].status).toBe('PLANIFIE');
+    expect(toClient()).toHaveLength(0);
+    expect(alerts()).toHaveLength(1);
+    expect(alerts()[0].subject).toBe('Paiements Stripe non synchronisés : relances suspendues');
+    expect(await prisma.auditEvent.count({ where: { action: 'stripe.synchro_echec' } })).toBe(2);
+    await stripeTick('2026-09-26');
+    expect(alerts()).toHaveLength(1);
+    expect(toClient()).toHaveLength(0);
+    down = false;
+    const back = await stripeTick('2026-09-26');
+    expect(back.sent).toBe(1);
+    expect(toClient()).toHaveLength(1);
+  });
+
+  it('synchronisation récente malgré une panne passagère : envoi normal', async () => {
+    const { org } = await stripeOrg();
+    await stripeTick('2026-09-25');
+    await prisma.organisation.update({ where: { id: org.id }, data: { stripeSyncedAt: new Date('2026-09-25T20:00:00Z') } });
+    down = true;
+    expect((await stripeTick('2026-09-26')).sent).toBe(1);
+  });
+
+  it('entreprise sans Stripe : envoi normal sans passerelle', async () => {
+    await setup();
+    await stripeTick('2026-09-25', null);
+    const r = await stripeTick('2026-09-26', null);
+    expect(r.sent).toBe(1);
+    expect(r.deferred).toBe(0);
+  });
+
+  it('session payée trouvée par la synchronisation : le message du jour est annulé avant envoi', async () => {
+    const { invoice } = await stripeOrg();
+    await stripeTick('2026-09-25');
+    sessions = [{ sessionId: 'cs_sync', amount: 480000, paidAt: new Date('2026-09-25T18:00:00Z'), invoiceId: invoice.id, installmentId: null }];
+    sent = [];
+    const r = await stripeTick('2026-09-26');
+    expect(r.sent).toBe(0);
+    expect(toClient()).toHaveLength(0);
+    expect((await messages())[0].status).toBe('ANNULE');
+    expect(await prisma.payment.count({ where: { externalId: 'cs_sync' } })).toBe(1);
+    expect((await prisma.organisation.findFirstOrThrow()).stripeSyncedAt).toEqual(new Date('2026-09-26T08:00:00Z'));
+  });
+});
+

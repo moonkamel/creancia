@@ -47,3 +47,14 @@ export async function sendApprovalRequest(
     html: textToHtml(text),
   });
 }
+
+/** Au dirigeant, une fois par jour : Stripe n'a pas pu être relu, les relances attendent. */
+export async function sendStripeSyncAlert(transport: MailTransport, to: string): Promise<void> {
+  const text = [
+    'Bonjour,',
+    "Créancia n'arrive plus à relire vos paiements Stripe depuis plus de 24 heures. Pour ne jamais relancer un client qui vient de payer, les relances prévues attendent : aucune n'est annulée.",
+    "Vérifiez votre compte Stripe (Réglages, Paiement en ligne). Les envois reprendront d'eux-mêmes dès que la synchronisation refonctionne.",
+    "L'équipe Créancia",
+  ].join('\n\n');
+  await transport.send({ to, fromName: 'Créancia', subject: 'Paiements Stripe non synchronisés : relances suspendues', text, html: textToHtml(text) });
+}

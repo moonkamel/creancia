@@ -3,7 +3,7 @@ import Stripe from 'stripe';
 import { POST } from '@/app/api/stripe/webhook/route';
 import { prisma } from '@/server/db';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
-import { recordStripePayment } from '@/server/payments/record';
+import { recordStripePayment, syncStripe } from '@/server/payments/record';
 import { runReminderTick } from '@/server/reminders/engine';
 import { ensureScenario, setActivation } from '@/server/repos/scenarios';
 import { createOrg, resetDb } from '../helpers/db';
@@ -73,6 +73,23 @@ describe('recordStripePayment', () => {
     expect(await prisma.payment.count()).toBe(0);
     expect(await prisma.auditEvent.count({ where: { action: 'stripe.paiement_ignore' } })).toBe(2);
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe('syncStripe', () => {
+  it('webhook puis synchronisation : un seul paiement', async () => {
+    const { invoice } = await setup();
+    await recordStripePayment('acct_1', paid(invoice.id, 'cs_double'), transport);
+    const since: Date[] = [];
+    const gateway = {
+      async createAccount() { return ''; }, async onboardingLink() { return ''; }, async chargesEnabled() { return true; },
+      async createCheckout() { return { url: '', sessionId: '' }; },
+      async listPaidSessions(_: string, s: Date) { since.push(s); return [paid(invoice.id, 'cs_double')]; },
+    };
+    const now = new Date('2026-11-16T08:00:00Z');
+    expect(await syncStripe(gateway, now, transport)).toEqual({ synced: 1, failed: 0 });
+    expect(await prisma.payment.count()).toBe(1);
+    expect(since[0]).toEqual(new Date('2026-11-09T08:00:00Z'));
   });
 });
 

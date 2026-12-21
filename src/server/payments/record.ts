@@ -6,7 +6,7 @@ import { prisma } from '@/server/db';
 import { notifyBossPayment } from '@/server/debtor/notify';
 import { getTransport, type MailTransport } from '@/server/mail/transport';
 import { bossEmail, loadInvoiceState } from '@/server/reminders/state';
-import type { PaidSession } from './gateway';
+import type { PaidSession, PaymentGateway } from './gateway';
 
 export type RecordOutcome = 'CREE' | 'DEJA_VU' | 'IGNORE';
 
@@ -47,4 +47,25 @@ export async function recordStripePayment(accountId: string, s: PaidSession, tra
     }
   }
   return 'CREE';
+}
+
+/** Fenêtre relue à chaque synchronisation : large, l'enregistrement étant idempotent. */
+const SYNC_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Relit chez Stripe les paiements des 7 derniers jours de chaque entreprise connectée. */
+export async function syncStripe(gateway: PaymentGateway, now: Date, transport: MailTransport = getTransport()): Promise<{ synced: number; failed: number }> {
+  const orgs = await prisma.organisation.findMany({ where: { stripeAccountId: { not: null } }, select: { id: true, stripeAccountId: true } });
+  const result = { synced: 0, failed: 0 };
+  for (const org of orgs) {
+    try {
+      const sessions = await gateway.listPaidSessions(org.stripeAccountId!, new Date(now.getTime() - SYNC_WINDOW_MS));
+      for (const s of sessions) await recordStripePayment(org.stripeAccountId!, s, transport);
+      await prisma.organisation.update({ where: { id: org.id }, data: { stripeSyncedAt: now } });
+      result.synced++;
+    } catch (e) {
+      await recordAudit(org.id, ACTOR, 'stripe.synchro_echec', { erreur: (e as Error).message.slice(0, 500) });
+      result.failed++;
+    }
+  }
+  return result;
 }

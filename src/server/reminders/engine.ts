@@ -14,7 +14,9 @@ import { getTransport, type MailTransport } from '@/server/mail/transport';
 import { getRates } from '@/server/repos/rates';
 import { debtorLink } from '@/server/tokens';
 import { checkPlans } from '@/server/debtor/company';
-import { sendApprovalRequest, sendDailyNotice, type NoticeLine } from './notify';
+import { getGateway, type PaymentGateway } from '@/server/payments/gateway';
+import { syncStripe } from '@/server/payments/record';
+import { sendApprovalRequest, sendDailyNotice, sendStripeSyncAlert, type NoticeLine } from './notify';
 import {
   blockFor, bossEmail, chargesFor, loadInvoiceState, loadOrgInvoiceStates, outstandingOf, type InvoiceState,
 } from './state';
@@ -27,6 +29,8 @@ export interface TickReport {
   failed: number;
   postponed: number;
   plansBroken: number;
+  /** Messages dus retenus faute de synchronisation Stripe récente. */
+  deferred: number;
 }
 
 export interface TickOptions {
@@ -34,6 +38,8 @@ export interface TickOptions {
   now?: Date;
   transport?: MailTransport;
   draft?: DraftFn | null;
+  /** Passerelle de paiement ; par défaut celle du serveur (absente sans clé Stripe). */
+  gateway?: PaymentGateway | null;
 }
 
 const ACTOR = 'creancia';
@@ -72,7 +78,14 @@ async function sendDue(today: ISODate, now: Date, transport: MailTransport, rate
     },
     orderBy: { createdAt: 'asc' },
   });
+  const stale = await staleStripeOrgs(now);
   for (const msg of due) {
+    if (stale.has(msg.organisationId)) {
+      // Paiements Stripe pas relus depuis 24 h : le message attend, il n'est pas annulé.
+      report.deferred++;
+      await alertStaleSync(msg.organisationId, today, transport);
+      continue;
+    }
     if (!(await transition(msg.id, msg.status, { status: 'ENVOI_EN_COURS', claimedAt: now }))) continue;
     try {
       await sendOne(msg, today, now, transport, rates, report);
@@ -84,6 +97,35 @@ async function sendDue(today: ISODate, now: Date, transport: MailTransport, rate
       });
       report.failed++;
     }
+  }
+}
+
+/** Fraîcheur exigée de la synchronisation Stripe avant tout envoi à un client. */
+const STRIPE_SYNC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Entreprises encaissant par Stripe dont les paiements n'ont pas été relus depuis plus de 24 h. */
+async function staleStripeOrgs(now: Date): Promise<Set<string>> {
+  const limit = new Date(now.getTime() - STRIPE_SYNC_MAX_AGE_MS);
+  const orgs = await prisma.organisation.findMany({
+    where: { stripeAccountId: { not: null }, stripeChargesEnabled: true, OR: [{ stripeSyncedAt: null }, { stripeSyncedAt: { lt: limit } }] },
+    select: { id: true },
+  });
+  return new Set(orgs.map((o) => o.id));
+}
+
+async function alertStaleSync(orgId: string, today: ISODate, transport: MailTransport) {
+  const { count } = await prisma.organisation.updateMany({
+    where: { id: orgId, OR: [{ stripeSyncAlertedOn: null }, { stripeSyncAlertedOn: { not: today } }] },
+    data: { stripeSyncAlertedOn: today },
+  });
+  if (count === 0) return;
+  const boss = await prisma.user.findFirst({ where: { organisationId: orgId }, orderBy: { email: 'asc' } });
+  if (!boss) return;
+  try {
+    await sendStripeSyncAlert(transport, boss.email);
+  } catch (e) {
+    await prisma.organisation.update({ where: { id: orgId }, data: { stripeSyncAlertedOn: null } });
+    await recordAudit(orgId, ACTOR, 'notification.echec', { quoi: 'stripe.synchro', erreur: (e as Error).message });
   }
 }
 
@@ -320,8 +362,10 @@ export async function runReminderTick(opts: TickOptions): Promise<TickReport> {
   const transport = opts.transport ?? getTransport();
   const draft = opts.draft === undefined ? defaultDraft() : opts.draft;
   const rates = await getRates();
-  const report: TickReport = { planned: 0, awaitingApproval: 0, sent: 0, cancelled: 0, failed: 0, postponed: 0, plansBroken: 0 };
+  const report: TickReport = { planned: 0, awaitingApproval: 0, sent: 0, cancelled: 0, failed: 0, postponed: 0, plansBroken: 0, deferred: 0 };
 
+  const gateway = opts.gateway === undefined ? getGateway() : opts.gateway;
+  if (gateway) await syncStripe(gateway, now, transport);
   await sendDue(today, now, transport, rates, report);
   await postponeStale(today, report);
   report.plansBroken = await checkPlans(today, transport);

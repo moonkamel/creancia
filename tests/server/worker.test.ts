@@ -13,7 +13,7 @@ describe('registerJobs', () => {
     const runs: unknown[] = [];
     await registerJobs(boss as never, async (opts) => {
       runs.push(opts);
-      return { planned: 0, awaitingApproval: 0, sent: 0, cancelled: 0, failed: 0, postponed: 0, plansBroken: 0 };
+      return { planned: 0, awaitingApproval: 0, sent: 0, cancelled: 0, failed: 0, postponed: 0, plansBroken: 0, deferred: 0 };
     });
     expect(RELANCES_QUEUE).toBe('relances');
     expect(RELANCES_CRON).toBe('0 7-19 * * *');
