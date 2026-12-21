@@ -10,7 +10,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test --trace off",
     "db:migrate": "prisma migrate dev",
-    "db:test:reset": "bash scripts/db-test.sh && dotenv -e .env.test -- prisma migrate reset --force --skip-seed",
+    "db:test:prepare": "bash scripts/db-test.sh && dotenv -e .env.test -- prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {

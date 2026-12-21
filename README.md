@@ -14,6 +14,7 @@ Prérequis : Node 22 et PostgreSQL 16.
 npm install
 cp .env.example .env   # puis renseigner AUTH_SECRET
 bash scripts/db-test.sh  # démarre PostgreSQL si besoin, crée les bases creancia et creancia_test
+npm run db:test:prepare # applique les migrations à la base de test
 npx prisma migrate dev
 npm run db:seed          # taux de référence : à renseigner dans prisma/seed.ts
 npm run dev

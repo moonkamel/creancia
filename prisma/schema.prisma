@@ -6,3 +6,155 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum CommercantStatus {
+  OUI
+  NON
+  A_CONFIRMER
+}
+
+enum ProofType {
+  FACTURE
+  BON_COMMANDE
+  CGV
+  PREUVE_LIVRAISON
+  PREUVE_RECEPTION
+  RELANCE
+  MISE_EN_DEMEURE
+  AUTRE
+}
+
+enum Tone {
+  CORDIAL
+  NEUTRE
+  FERME
+}
+
+model Organisation {
+  id               String           @id @default(cuid())
+  siren            String           @unique
+  name             String
+  address          String           @default("")
+  legalCategory    String           @default("")
+  commercant       CommercantStatus @default(A_CONFIRMER)
+  paymentTermsDays Int              @default(30)
+  contractRatePct  Float?
+  tone             Tone             @default(CORDIAL)
+  createdAt        DateTime         @default(now())
+  users            User[]
+  clients          Client[]
+  invoices         Invoice[]
+  auditEvents      AuditEvent[]
+}
+
+// Tables attendues par l'adaptateur Prisma d'Auth.js, plus le lien vers l'entreprise.
+model User {
+  id             String        @id @default(cuid())
+  name           String?
+  email          String        @unique
+  emailVerified  DateTime?
+  image          String?
+  organisationId String?
+  organisation   Organisation? @relation(fields: [organisationId], references: [id])
+  accounts       Account[]
+  sessions       Session[]
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+model Client {
+  id                             String           @id @default(cuid())
+  organisationId                 String
+  organisation                   Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siren                          String?
+  name                           String
+  email                          String?
+  commercant                     CommercantStatus @default(A_CONFIRMER)
+  collectiveProcedurePublishedAt String?
+  invoices                       Invoice[]
+
+  @@unique([organisationId, name])
+}
+
+model Invoice {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  clientId       String
+  client         Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  number         String
+  issueDate      String
+  dueDate        String
+  amountTtc      Int
+  contested      Boolean      @default(false)
+  payments       Payment[]
+  proofPieces    ProofPiece[]
+
+  @@unique([organisationId, number])
+}
+
+model Payment {
+  id        String  @id @default(cuid())
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  date      String
+  amount    Int
+  source    String
+}
+
+model ProofPiece {
+  id           String    @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  type         ProofType
+  filePath     String
+  originalName String
+  source       String
+  createdAt    DateTime  @default(now())
+}
+
+model ReferenceRate {
+  start           String @id
+  bceRefiPct      Float
+  legalRateProPct Float
+}
+
+model AuditEvent {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  actor          String
+  action         String
+  payload        Json
+  createdAt      DateTime     @default(now())
+}
