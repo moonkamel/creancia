@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { isValidISODate, todayParis } from '@/domain/dates';
 import type { ProofType } from '@/domain/proof';
@@ -94,10 +95,11 @@ export async function decideMessageAction(messageId: string, decision: 'approve'
 
 export async function decidePlanAction(planId: string, decision: 'accept' | 'refuse'): Promise<void> {
   const { user, organisation } = await requireOrganisation();
-  await decidePlan(organisation.id, planId, decision, user.email);
+  const r = await decidePlan(organisation.id, planId, decision, user.email);
   const plan = await prisma.paymentPlan.findFirst({ where: { id: planId, organisationId: organisation.id }, select: { invoiceId: true } });
   if (plan) revalidatePath(`/factures/${plan.invoiceId}`);
   revalidatePath('/');
+  if (!r.ok && plan) redirect(`/factures/${plan.invoiceId}?echeancier=${encodeURIComponent(r.reason)}`);
 }
 
 export async function resolveDisputeAction(disputeId: string): Promise<void> {

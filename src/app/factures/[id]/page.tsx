@@ -28,8 +28,15 @@ const CHECKLIST: Array<{ label: string; types: ProofType[] }> = [
   { label: PROOF_LABELS.PREUVE_RECEPTION, types: ['PREUVE_RECEPTION'] },
 ];
 
-export default async function FacturePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function FacturePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ echeancier?: string }>;
+}) {
   const { id } = await params;
+  const { echeancier: planError } = await searchParams;
   const { organisation } = await requireOrganisation();
   const asOf = todayParis();
   const view = await getInvoiceView(organisation.id, id, asOf).catch(() => null);
@@ -116,7 +123,7 @@ export default async function FacturePage({ params }: { params: Promise<{ id: st
         <DisputeCard d={{ id: dispute.id, reason: dispute.reason, comment: dispute.comment, createdAt: dispute.createdAt, pieces: dispute.pieces.map((p) => p.originalName) }} />
       )}
       {plan && (
-        <PlanCard p={{ id: plan.id, status: plan.status, proposedAt: plan.proposedAt, installments: allocate(plan.installments, plan.status === 'ACCEPTE' || plan.status === 'TERMINE' ? paidSincePlan : 0) }} />
+        <PlanCard error={planError?.slice(0, 200) ?? null} p={{ id: plan.id, status: plan.status, proposedAt: plan.proposedAt, installments: allocate(plan.installments, plan.status === 'ACCEPTE' || plan.status === 'TERMINE' ? paidSincePlan : 0) }} />
       )}
 
       <Reminders

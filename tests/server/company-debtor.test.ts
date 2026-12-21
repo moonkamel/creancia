@@ -55,7 +55,7 @@ describe("décision de l'entreprise sur un échéancier", () => {
 
   it('accepter : statut ACCEPTE, calendrier envoyé au client', async () => {
     const { org, plan } = await pendingPlan();
-    expect(await decidePlan(org.id, plan.id, 'accept', BOSS_EMAIL, transport)).toEqual({ ok: true });
+    expect(await decidePlan(org.id, plan.id, 'accept', BOSS_EMAIL, transport, TODAY)).toEqual({ ok: true });
     const after = await prisma.paymentPlan.findUniqueOrThrow({ where: { id: plan.id } });
     expect(after.status).toBe('ACCEPTE');
     expect(after.decidedBy).toBe(BOSS_EMAIL);
@@ -76,11 +76,24 @@ describe("décision de l'entreprise sur un échéancier", () => {
 
   it('une seconde décision est refusée', async () => {
     const { org, plan } = await pendingPlan();
-    await decidePlan(org.id, plan.id, 'accept', BOSS_EMAIL, transport);
+    await decidePlan(org.id, plan.id, 'accept', BOSS_EMAIL, transport, TODAY);
     sent = [];
     expect(await decidePlan(org.id, plan.id, 'refuse', BOSS_EMAIL, transport)).toMatchObject({ ok: false });
     expect((await prisma.paymentPlan.findUniqueOrThrow({ where: { id: plan.id } })).status).toBe('ACCEPTE');
     expect(sent).toHaveLength(0);
+  });
+
+  it('accepter un échéancier dont la première date est déjà dépassée : refusé', async () => {
+    const { org, plan } = await pendingPlan();
+    expect(await decidePlan(org.id, plan.id, 'accept', BOSS_EMAIL, transport, '2026-11-26')).toMatchObject({ ok: false });
+    expect((await prisma.paymentPlan.findUniqueOrThrow({ where: { id: plan.id } })).status).toBe('EN_ATTENTE');
+    expect(await decidePlan(org.id, plan.id, 'refuse', BOSS_EMAIL, transport, '2026-11-26')).toEqual({ ok: true });
+  });
+
+  it('accepter un échéancier sur une facture réglée entre-temps : refusé', async () => {
+    const { org, invoice, plan } = await pendingPlan();
+    await prisma.payment.create({ data: { invoiceId: invoice.id, date: TODAY, amount: 90000, source: 'MANUEL' } });
+    expect(await decidePlan(org.id, plan.id, 'accept', BOSS_EMAIL, transport, TODAY)).toMatchObject({ ok: false });
   });
 
   it("une autre entreprise ne peut pas décider", async () => {

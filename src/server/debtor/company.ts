@@ -1,9 +1,10 @@
-import { planProgress } from '@/domain/plan';
+import { addDays, todayParis } from '@/domain/dates';
+import { PLAN_GRACE_DAYS, planProgress } from '@/domain/plan';
 import type { ISODate } from '@/domain/types';
 import { recordAudit } from '@/server/audit';
 import { prisma } from '@/server/db';
 import { getTransport, type MailTransport } from '@/server/mail/transport';
-import { bossEmail, loadInvoiceState, totalPaid } from '@/server/reminders/state';
+import { bossEmail, loadInvoiceState, outstandingOf, totalPaid } from '@/server/reminders/state';
 import { notifyBossPlanBroken, notifyDebtorPlan } from './notify';
 
 export type CompanyResult = { ok: true } | { ok: false; reason: string };
@@ -15,8 +16,22 @@ export async function decidePlan(
   decision: 'accept' | 'refuse',
   actor: string,
   transport: MailTransport = getTransport(),
+  today: ISODate = todayParis(),
 ): Promise<CompanyResult> {
   const status = decision === 'accept' ? 'ACCEPTE' : 'REFUSE';
+  if (decision === 'accept') {
+    const pending = await prisma.paymentPlan.findFirst({ where: { id: planId, organisationId: orgId }, include: { installments: true } });
+    if (pending) {
+      const state = await loadInvoiceState(pending.invoiceId);
+      if (!state || outstandingOf(state) <= 0 || state.contested) {
+        return { ok: false, reason: 'Cette facture est réglée ou contestée : refusez cet échéancier.' };
+      }
+      const first = [...pending.installments].sort((a, b) => a.rank - b.rank)[0];
+      if (first && addDays(first.dueDate, PLAN_GRACE_DAYS) < today) {
+        return { ok: false, reason: 'La première mensualité proposée est déjà dépassée : refusez et recontactez votre client.' };
+      }
+    }
+  }
   const { count } = await prisma.paymentPlan.updateMany({
     where: { id: planId, organisationId: orgId, status: 'EN_ATTENTE' },
     data: { status, decidedAt: new Date(), decidedBy: actor },

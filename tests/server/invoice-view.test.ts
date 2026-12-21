@@ -58,6 +58,14 @@ describe('vue facture', () => {
     expect(v.proof.receivedWithoutRefusal).toBe(true);
   });
 
+  it("un litige signalé par le client, même résolu, exclut « reçue sans refus » (L126)", async () => {
+    const { org, prete } = await setup();
+    await prisma.dispute.create({ data: { organisationId: org.id, invoiceId: prete.id, reason: 'NON_CONFORME', status: 'RESOLU' } });
+    const v = await getInvoiceView(org.id, prete.id, AS_OF);
+    expect(v.proof.receivedWithoutRefusal).toBe(false);
+    expect(v.routing.procedure).not.toBe('L126');
+  });
+
   it('signale un taux manquant au lieu de calculer à 0 %', async () => {
     const { org, partielle } = await setup();
     const v = await getInvoiceView(org.id, partielle.id, '2027-01-05');

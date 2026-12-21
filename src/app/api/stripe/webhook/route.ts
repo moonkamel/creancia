@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { prisma } from '@/server/db';
-import { recordStripePayment } from '@/server/payments/record';
+import { holdForSepa, recordStripePayment, releaseSepaHold } from '@/server/payments/record';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +33,14 @@ export async function POST(req: Request): Promise<Response> {
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded': {
       const s = event.data.object as Stripe.Checkout.Session;
-      if (account && s.payment_status === 'paid') await recordStripePayment(account, sessionOf(event));
+      if (!account) break;
+      if (s.payment_status === 'paid') await recordStripePayment(account, sessionOf(event));
+      else if (event.type === 'checkout.session.completed') await holdForSepa(account, s.id, s.metadata?.invoiceId || null);
+      break;
+    }
+    case 'checkout.session.async_payment_failed': {
+      const s = event.data.object as Stripe.Checkout.Session;
+      if (account) await releaseSepaHold(account, s.id, s.metadata?.invoiceId || null);
       break;
     }
     case 'account.updated': {

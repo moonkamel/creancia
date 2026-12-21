@@ -43,7 +43,7 @@ export interface DashboardView {
   invoices: InvoiceView[];
 }
 
-const invoiceInclude = { client: true, payments: true, proofPieces: true, organisation: true } as const;
+const invoiceInclude = { client: true, payments: true, proofPieces: true, organisation: true, _count: { select: { disputes: true } } } as const;
 
 type InvoiceRow = NonNullable<Awaited<ReturnType<typeof loadInvoice>>>;
 
@@ -73,7 +73,8 @@ function buildView(inv: InvoiceRow, rates: RatePeriod[], asOf: ISODate): Invoice
     chargesError = e.message;
   }
 
-  const proof = assessProof(inv.proofPieces.map((p) => p.type), inv.contested);
+  // Un litige signalé par le client, même clos depuis, exclut la créance « reçue sans refus ».
+  const proof = assessProof(inv.proofPieces.map((p) => p.type), inv.contested || inv._count.disputes > 0);
   const routing = recommendProcedure({
     dueDate: inv.dueDate,
     asOf,

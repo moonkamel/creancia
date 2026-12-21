@@ -51,7 +51,7 @@ export function DisputeCard({ d }: { d: DisputeBlock }) {
   );
 }
 
-export function PlanCard({ p }: { p: PlanBlock }) {
+export function PlanCard({ p, error }: { p: PlanBlock; error: string | null }) {
   return (
     <div className="card stack" data-testid="echeancier">
       <h2>Échéancier</h2>
@@ -69,6 +69,7 @@ export function PlanCard({ p }: { p: PlanBlock }) {
           </li>
         ))}
       </ul>
+      {p.status === 'EN_ATTENTE' && error && <p role="alert" className="error">{error}</p>}
       {p.status === 'EN_ATTENTE' && (
         <div className="row">
           <form action={decidePlanAction.bind(null, p.id, 'accept')}><button type="submit">Accepter l&apos;échéancier</button></form>

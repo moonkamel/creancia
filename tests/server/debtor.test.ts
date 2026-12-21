@@ -182,4 +182,52 @@ describe('espace débiteur (serveur)', () => {
     expect(await startCheckout(invoice.id, gateway, 'https://app.example/d/jeton', TODAY)).toEqual({ ok: false, error: 'Cette facture est déjà réglée.' });
     expect(checkouts).toHaveLength(0);
   });
+
+  it('deux propositions simultanées : un seul échéancier ; deux litiges simultanés : un seul', async () => {
+    const { invoice } = await setup();
+    const results = await Promise.all([
+      proposePlan(invoice.id, { count: 3, firstDate: '2026-11-20' }, TODAY, transport),
+      proposePlan(invoice.id, { count: 3, firstDate: '2026-11-20' }, TODAY, transport),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(await prisma.paymentPlan.count()).toBe(1);
+    const second = await prisma.invoice.create({
+      data: { organisationId: invoice.organisationId, clientId: invoice.clientId, number: 'F-1002', issueDate: '2026-09-01', dueDate: '2026-10-01', amountTtc: 50000 },
+    });
+    const other = { invoice: second };
+    const disputes = await Promise.all([
+      reportDispute(other.invoice.id, { reason: 'NON_CONFORME', comment: '', files: [] }, TODAY, transport),
+      reportDispute(other.invoice.id, { reason: 'NON_CONFORME', comment: '', files: [] }, TODAY, transport),
+    ]);
+    expect(disputes.filter((r) => r.ok)).toHaveLength(1);
+    expect(await prisma.dispute.count()).toBe(1);
+  });
+
+  it('après un échéancier rompu, une nouvelle proposition est soumise à l’entreprise', async () => {
+    const { invoice } = await setup();
+    await proposePlan(invoice.id, { count: 3, firstDate: '2026-11-20' }, TODAY, transport);
+    await prisma.paymentPlan.updateMany({ data: { status: 'ROMPU' } });
+    expect(await proposePlan(invoice.id, { count: 2, firstDate: '2026-11-20' }, TODAY, transport)).toMatchObject({ ok: true });
+    expect(await prisma.paymentPlan.findFirstOrThrow({ where: { status: { not: 'ROMPU' } } })).toMatchObject({ status: 'EN_ATTENTE' });
+  });
+
+  it('pièces de litige : 10 Mo au total', async () => {
+    const { invoice } = await setup();
+    const big = () => new File([Buffer.alloc(4 * 1024 * 1024)], 'photo.pdf', { type: 'application/pdf' });
+    const r = await reportDispute(invoice.id, { reason: 'NON_CONFORME', comment: '', files: [big(), big(), big()] }, TODAY, transport);
+    expect(r).toEqual({ ok: false, error: 'Pièces trop volumineuses : 10 Mo au total.' });
+    expect(await prisma.dispute.count()).toBe(0);
+  });
+
+  it('paiement en ligne : panne Stripe ou montant trop faible → message clair', async () => {
+    const { invoice } = await setup();
+    const broken: PaymentGateway = { ...gateway, async createCheckout() { throw new Error('Stripe indisponible'); } };
+    expect(await startCheckout(invoice.id, broken, 'https://app.example/d/jeton', TODAY)).toEqual({
+      ok: false, error: 'Le paiement en ligne est momentanément indisponible : vous pouvez régler par virement.',
+    });
+    await prisma.payment.create({ data: { invoiceId: invoice.id, date: TODAY, amount: 89970, source: 'MANUEL' } });
+    expect(await startCheckout(invoice.id, gateway, 'https://app.example/d/jeton', TODAY)).toMatchObject({ ok: false });
+    expect(checkouts).toHaveLength(0);
+  });
 });
+

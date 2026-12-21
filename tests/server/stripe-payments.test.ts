@@ -71,7 +71,7 @@ describe('recordStripePayment', () => {
     expect(await recordStripePayment('acct_inconnu', paid(invoice.id), transport)).toBe('IGNORE');
     expect(await recordStripePayment('acct_1', paid(null), transport)).toBe('IGNORE');
     expect(await prisma.payment.count()).toBe(0);
-    expect(await prisma.auditEvent.count({ where: { action: 'stripe.paiement_ignore' } })).toBe(2);
+    expect(await prisma.auditEvent.count({ where: { action: 'stripe.paiement_ignore' } })).toBe(1); // une vente hors Créancia (sans facture) n'est pas journalisée
     expect(sent).toHaveLength(0);
   });
 });
@@ -89,7 +89,7 @@ describe('syncStripe', () => {
     const now = new Date('2026-11-16T08:00:00Z');
     expect(await syncStripe(gateway, now, transport)).toEqual({ synced: 1, failed: 0 });
     expect(await prisma.payment.count()).toBe(1);
-    expect(since[0]).toEqual(new Date('2026-11-09T08:00:00Z'));
+    expect(since[0]).toEqual(new Date('2026-10-26T08:00:00Z')); // 21 jours : couvre la confirmation tardive d'un prélèvement SEPA
   });
 });
 
@@ -128,12 +128,23 @@ describe('POST /api/stripe/webhook', () => {
     expect((await prisma.organisation.findUniqueOrThrow({ where: { id: org.id } })).stripeChargesEnabled).toBe(false);
   });
 
-  it('prélèvement SEPA : rien à la validation, paiement à la confirmation', async () => {
-    const { invoice } = await setup();
+  it('prélèvement SEPA : relances suspendues pendant le traitement, paiement à la confirmation', async () => {
+    const { invoice, pending } = await setup();
     expect((await post(event('checkout.session.completed', session(invoice.id, 'unpaid')))).status).toBe(200);
     expect(await prisma.payment.count()).toBe(0);
+    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).remindersPaused).toBe(true);
+    expect((await prisma.message.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe('ANNULE');
     expect((await post(event('checkout.session.async_payment_succeeded', session(invoice.id, 'paid')))).status).toBe(200);
     expect(await prisma.payment.count()).toBe(1);
+    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).remindersPaused).toBe(false);
+  });
+
+  it('prélèvement SEPA refusé : les relances reprennent', async () => {
+    const { invoice } = await setup();
+    await post(event('checkout.session.completed', session(invoice.id, 'unpaid')));
+    expect((await post(event('checkout.session.async_payment_failed', session(invoice.id, 'unpaid')))).status).toBe(200);
+    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).remindersPaused).toBe(false);
+    expect(await prisma.auditEvent.count({ where: { action: 'stripe.prelevement_echoue' } })).toBe(1);
   });
 
   it('autre événement : 200 sans effet ; sans secret configuré : 503', async () => {

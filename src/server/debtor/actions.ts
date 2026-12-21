@@ -9,7 +9,7 @@ import { prisma } from '@/server/db';
 import { getTransport, type MailTransport } from '@/server/mail/transport';
 import type { PaymentGateway } from '@/server/payments/gateway';
 import { bossEmail, loadInvoiceState, outstandingOf, totalPaid, type InvoiceState } from '@/server/reminders/state';
-import { saveUpload } from '@/server/storage';
+import { MAX_UPLOAD_BYTES, saveUpload } from '@/server/storage';
 import { DISPUTE_LABELS, notifyBossDispute, notifyBossPlan, notifyDebtorPlan, type DisputeReasonCode } from './notify';
 import { getDebtorView } from './view';
 
@@ -18,6 +18,8 @@ export type DebtorResult = { ok: true; message: string } | { ok: false; error: s
 const ACTOR = 'debiteur';
 const MAX_PIECES = 3;
 const MAX_COMMENT = 1000;
+/** Minimum accepté par Stripe pour un paiement en euros (50 centimes). */
+const MIN_ONLINE_AMOUNT = 50;
 const NOT_FOUND: DebtorResult = { ok: false, error: 'Facture introuvable.' };
 const ALREADY_PAID: DebtorResult = { ok: false, error: 'Cette facture est déjà réglée.' };
 const CONTESTED: DebtorResult = { ok: false, error: "Vous avez signalé un problème sur cette facture : l'entreprise reviendra vers vous." };
@@ -40,6 +42,20 @@ async function safely(orgId: string, what: string, fn: () => Promise<void>) {
   }
 }
 
+/**
+ * Sérialise les actions du débiteur sur une même facture (deux onglets, un double clic) :
+ * le contrôle « déjà un échéancier / un litige » et la création se font sous un verrou PostgreSQL.
+ */
+async function withInvoiceLock<T>(invoiceId: string, fn: () => Promise<T>): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${invoiceId}))`;
+      return fn();
+    },
+    { timeout: 20_000, maxWait: 20_000 },
+  );
+}
+
 const activePlan = (invoiceId: string) =>
   prisma.paymentPlan.findFirst({ where: { invoiceId, status: { in: ['ACCEPTE', 'EN_ATTENTE'] } }, include: { installments: true } });
 
@@ -54,23 +70,29 @@ export async function proposePlan(
   const outstanding = outstandingOf(s);
   if (outstanding <= 0) return ALREADY_PAID;
   if (s.contested) return CONTESTED;
-  if (await activePlan(invoiceId)) return { ok: false, error: 'Un échéancier est déjà en place pour cette facture.' };
   const verdict = evaluateProposal({ count: p.count, firstDate: p.firstDate, today, maxAuto: s.organisation.planMaxInstallments });
   if (!verdict.ok) return verdict;
-
-  const accepted = verdict.decision === 'AUTO';
   const schedule = buildSchedule(outstanding, p.count, p.firstDate);
-  const plan = await prisma.paymentPlan.create({
-    data: {
-      organisationId: s.organisationId,
-      invoiceId,
-      status: accepted ? 'ACCEPTE' : 'EN_ATTENTE',
-      total: outstanding,
-      paidAtStart: totalPaid(s),
-      ...(accepted ? { decidedAt: new Date(), decidedBy: 'automatique' } : {}),
-      installments: { create: schedule },
-    },
+  const created = await withInvoiceLock(invoiceId, async () => {
+    if (await activePlan(invoiceId)) return null;
+    // Après un échéancier non respecté, toute nouvelle proposition passe par l'entreprise.
+    const broken = await prisma.paymentPlan.count({ where: { invoiceId, status: 'ROMPU' } });
+    const auto = verdict.decision === 'AUTO' && broken === 0;
+    const plan = await prisma.paymentPlan.create({
+      data: {
+        organisationId: s.organisationId,
+        invoiceId,
+        status: auto ? 'ACCEPTE' : 'EN_ATTENTE',
+        total: outstanding,
+        paidAtStart: totalPaid(s),
+        ...(auto ? { decidedAt: new Date(), decidedBy: 'automatique' } : {}),
+        installments: { create: schedule },
+      },
+    });
+    return { plan, auto };
   });
+  if (!created) return { ok: false, error: 'Un échéancier est déjà en place pour cette facture.' };
+  const { plan, auto: accepted } = created;
   await cancelPending(invoiceId, BLOCK_LABELS[accepted ? 'ECHEANCIER' : 'ECHEANCIER_DEMANDE']);
   await recordAudit(s.organisationId, ACTOR, 'debiteur.echeancier_propose', { invoiceId, planId: plan.id, mensualites: p.count, accepte: accepted });
 
@@ -113,8 +135,9 @@ export async function reportDispute(
   if (comment.length > MAX_COMMENT) return { ok: false, error: 'Votre commentaire est trop long (1 000 caractères au plus).' };
   const files = d.files.filter((f) => f.size > 0);
   if (files.length > MAX_PIECES) return { ok: false, error: 'Trois pièces au plus.' };
+  if (files.reduce((n, f) => n + f.size, 0) > MAX_UPLOAD_BYTES) return { ok: false, error: 'Pièces trop volumineuses : 10 Mo au total.' };
 
-  const saved = [];
+  const saved: { path: string; originalName: string }[] = [];
   for (const f of files) {
     try {
       saved.push(await saveUpload(s.organisationId, f));
@@ -122,8 +145,9 @@ export async function reportDispute(
       return { ok: false, error: (e as Error).message };
     }
   }
-  await prisma.$transaction([
-    prisma.dispute.create({
+  const created = await withInvoiceLock(invoiceId, async () => {
+    if (await prisma.dispute.findFirst({ where: { invoiceId, status: 'OUVERT' } })) return false;
+    await prisma.dispute.create({
       data: {
         organisationId: s.organisationId,
         invoiceId,
@@ -133,9 +157,11 @@ export async function reportDispute(
           create: saved.map((f) => ({ invoiceId, type: 'AUTRE' as const, filePath: f.path, originalName: f.originalName, source: 'DEBITEUR' })),
         },
       },
-    }),
-    prisma.invoice.update({ where: { id: invoiceId }, data: { contested: true } }),
-  ]);
+    });
+    await prisma.invoice.update({ where: { id: invoiceId }, data: { contested: true } });
+    return true;
+  });
+  if (!created) return { ok: false, error: "Vous avez déjà signalé un problème sur cette facture : l'entreprise reviendra vers vous." };
   await cancelPending(invoiceId, BLOCK_LABELS.LITIGE);
   await recordAudit(s.organisationId, ACTOR, 'debiteur.litige', { invoiceId, motif: reason, pieces: saved.length, le: today });
   const boss = bossEmail(s);
@@ -193,7 +219,12 @@ export async function startCheckout(
   }
   const next = view.state === 'ECHEANCIER' ? view.plan?.installments.find((i) => i.remaining > 0) ?? null : null;
   const amount = next ? next.remaining : view.totalDue;
-  const { url } = await gateway.createCheckout(accountId, {
+  if (amount < MIN_ONLINE_AMOUNT) {
+    return { ok: false, error: 'Le montant restant est trop faible pour un paiement en ligne : vous pouvez le régler par virement.' };
+  }
+  let url: string;
+  try {
+    ({ url } = await gateway.createCheckout(accountId, {
     amount,
     description: next ? `Facture ${view.invoiceNumber}, mensualité ${next.rank} — ${view.orgName}` : `Facture ${view.invoiceNumber} — ${view.orgName}`,
     invoiceId,
@@ -201,7 +232,11 @@ export async function startCheckout(
     successUrl: `${returnUrl}?paiement=merci`,
     cancelUrl: returnUrl,
     customerEmail: view.clientEmail,
-  });
+    }));
+  } catch (e) {
+    await recordAudit(s.organisationId, ACTOR, 'stripe.paiement_indisponible', { invoiceId, erreur: (e as Error).message.slice(0, 500) });
+    return { ok: false, error: 'Le paiement en ligne est momentanément indisponible : vous pouvez régler par virement.' };
+  }
   await recordAudit(s.organisationId, ACTOR, 'debiteur.paiement_demande', { invoiceId, montant: amount });
   return { ok: true, message: 'Redirection vers le paiement sécurisé.', url };
 }

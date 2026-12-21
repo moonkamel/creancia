@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState, type FormEvent } from 'react';
 import { DISPUTE_LABELS } from '@/domain/dispute';
 import { checkoutAction, disputeAction, proposePlanAction, type DebtorFormState } from './actions';
 
@@ -47,11 +47,22 @@ export function PlanForm({ token, min, max, suggested }: { token: string; min: s
   );
 }
 
+const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
+
 export function DisputeForm({ token }: { token: string }) {
   const [state, run, pending] = useActionState(disputeAction.bind(null, token), initial);
+  const [tooBig, setTooBig] = useState<string | null>(null);
   if (state.done) return <Done token={token} text={state.done} />;
+  // Contrôle avant envoi : au-delà, le serveur refuserait la requête sans message lisible.
+  const check = (e: FormEvent<HTMLFormElement>) => {
+    const files = (e.currentTarget.elements.namedItem('pieces') as HTMLInputElement | null)?.files;
+    const list = files ? Array.from(files) : [];
+    const error = list.length > 3 ? 'Trois pièces au plus.' : list.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_BYTES ? 'Pièces trop volumineuses : 10 Mo au total.' : null;
+    setTooBig(error);
+    if (error) e.preventDefault();
+  };
   return (
-    <form action={run} className="stack">
+    <form action={run} onSubmit={check} className="stack">
       <label className="stack-tight">
         Motif
         <select name="reason" required defaultValue="">
@@ -64,11 +75,11 @@ export function DisputeForm({ token }: { token: string }) {
         <textarea name="comment" maxLength={1000} rows={4} />
       </label>
       <label className="stack-tight">
-        Pièces justificatives (3 au plus : PDF, PNG ou JPEG)
+        Pièces justificatives (3 au plus, 10 Mo au total : PDF, PNG ou JPEG)
         <input type="file" name="pieces" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" />
       </label>
       <button type="submit" className="secondary" disabled={pending}>Signaler le problème</button>
-      {state.error && <p role="alert" className="error">{state.error}</p>}
+      {(tooBig ?? state.error) && <p role="alert" className="error">{tooBig ?? state.error}</p>}
     </form>
   );
 }
