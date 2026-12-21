@@ -28,3 +28,9 @@ describe('requiresApproval', () => {
   it('au seuil, non', () => expect(requiresApproval('RELANCE', 500000, 500000)).toBe(false));
   it('au-dessus du seuil, oui', () => expect(requiresApproval('RELANCE', 500001, 500000)).toBe(true));
 });
+
+describe('procédure en cours', () => {
+  it('dossier chez le commissaire', () => expect(reminderBlock({ ...ok, openProcedure: true })).toBe('PROCEDURE_EN_COURS'));
+  it('procédure collective d’abord', () =>
+    expect(reminderBlock({ ...ok, openProcedure: true, collectiveProcedure: true })).toBe('PROCEDURE_COLLECTIVE'));
+});
