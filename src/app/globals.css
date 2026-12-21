@@ -1,3 +1,13 @@
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #1c2430; background: #f6f7f9; }
 .container { max-width: 960px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 1.6rem; margin: 0.2em 0 0.6em; }
+.card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.narrow { max-width: 480px; margin: 32px auto; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.muted { color: #5b6573; margin: 0; }
+.error { color: #b42318; }
+input, select, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #c9ced6; max-width: 100%; }
+button { background: #1f5eff; color: #fff; border: none; cursor: pointer; font-weight: 600; }
+button:disabled { opacity: .6; cursor: default; }
+fieldset { border: 1px solid #e2e5ea; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }

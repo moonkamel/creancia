@@ -7,6 +7,7 @@ const PORT = 3100;
 
 export default defineConfig({
   testDir: 'tests/e2e',
+  globalSetup: './tests/e2e/global-setup.ts',
   fullyParallel: false,
   workers: 1,
   use: {
@@ -19,6 +20,6 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 300_000,
-    env: { ...(process.env as Record<string, string>) },
+    env: { ...(process.env as Record<string, string>), CREANCIA_ALLOW_FIXED_TODAY: '1' },
   },
 });
