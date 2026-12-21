@@ -1,7 +1,8 @@
 import { getGateway } from '@/server/payments/gateway';
 import { refreshStripeStatus } from '@/server/payments/connect';
 import { requireOrganisation } from '@/server/session';
-import { connectStripeAction } from './actions';
+import { listActiveBailiffs } from '@/server/repos/bailiffs';
+import { chooseBailiffAction, connectStripeAction } from './actions';
 import { SettingsForm } from './SettingsForm';
 
 export const dynamic = 'force-dynamic';
@@ -39,9 +40,30 @@ async function OnlinePayment({ orgId, accountId, enabled, back }: { orgId: strin
   );
 }
 
-export default async function ReglagesPage({ searchParams }: { searchParams: Promise<{ stripe?: string }> }) {
+async function BailiffChoice({ current, saved }: { current: string | null; saved: boolean }) {
+  const bailiffs = await listActiveBailiffs();
+  if (bailiffs.length === 0) return <p>Aucun commissaire de justice partenaire n&apos;est encore disponible.</p>;
+  return (
+    <form action={chooseBailiffAction} className="stack" data-testid="commissaire">
+      <p>Quand une facture reste impayée, votre dossier lui est transmis, après votre accord.</p>
+      <label htmlFor="bailiffId">Votre commissaire de justice</label>
+      <select id="bailiffId" name="bailiffId" defaultValue={current ?? ''}>
+        <option value="">Aucun pour l&apos;instant</option>
+        {bailiffs.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name} — {b.office}
+          </option>
+        ))}
+      </select>
+      <button type="submit">Enregistrer</button>
+      {saved && <p role="status">Commissaire de justice enregistré.</p>}
+    </form>
+  );
+}
+
+export default async function ReglagesPage({ searchParams }: { searchParams: Promise<{ stripe?: string; commissaire?: string }> }) {
   const { organisation: o } = await requireOrganisation();
-  const { stripe } = await searchParams;
+  const { stripe, commissaire } = await searchParams;
   return (
     <section className="stack">
       <h1>Réglages</h1>
@@ -58,6 +80,8 @@ export default async function ReglagesPage({ searchParams }: { searchParams: Pro
       />
       <h2>Paiement en ligne</h2>
       <OnlinePayment orgId={o.id} accountId={o.stripeAccountId} enabled={o.stripeChargesEnabled} back={stripe === 'retour'} />
+      <h2>Commissaire de justice</h2>
+      <BailiffChoice current={o.bailiffId} saved={commissaire === 'ok'} />
     </section>
   );
 }

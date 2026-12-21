@@ -50,15 +50,15 @@ enum Tone {
 }
 
 model Organisation {
-  id               String           @id @default(cuid())
-  siren            String           @unique
-  name             String
-  address          String           @default("")
-  legalCategory    String           @default("")
-  commercant       CommercantStatus @default(A_CONFIRMER)
-  paymentTermsDays Int              @default(30)
-  contractRatePct  Float?
-  tone             Tone             @default(CORDIAL)
+  id                     String           @id @default(cuid())
+  siren                  String           @unique
+  name                   String
+  address                String           @default("")
+  legalCategory          String           @default("")
+  commercant             CommercantStatus @default(A_CONFIRMER)
+  paymentTermsDays       Int              @default(30)
+  contractRatePct        Float?
+  tone                   Tone             @default(CORDIAL)
   iban                   String?
   bic                    String?
   signature              String           @default("")
@@ -69,15 +69,18 @@ model Organisation {
   stripeSyncedAt         DateTime?
   stripeSyncAlertedOn    String?
   planMaxInstallments    Int              @default(3)
-  createdAt        DateTime         @default(now())
-  users            User[]
-  clients          Client[]
-  invoices         Invoice[]
-  auditEvents      AuditEvent[]
-  scenario         Scenario?
-  messages         Message[]
-  disputes         Dispute[]
-  paymentPlans     PaymentPlan[]
+  bailiffId              String?
+  bailiff                Bailiff?         @relation(fields: [bailiffId], references: [id], onDelete: SetNull)
+  createdAt              DateTime         @default(now())
+  users                  User[]
+  clients                Client[]
+  invoices               Invoice[]
+  auditEvents            AuditEvent[]
+  scenario               Scenario?
+  messages               Message[]
+  disputes               Dispute[]
+  paymentPlans           PaymentPlan[]
+  procedures             Procedure[]
 }
 
 // Tables attendues par l'adaptateur Prisma d'Auth.js, plus le lien vers l'entreprise.
@@ -134,40 +137,42 @@ model Client {
   email                          String?
   commercant                     CommercantStatus @default(A_CONFIRMER)
   collectiveProcedurePublishedAt String?
+  bodaccCheckedAt                DateTime?
   invoices                       Invoice[]
 
   @@unique([organisationId, name])
 }
 
 model Invoice {
-  id             String       @id @default(cuid())
-  organisationId String
-  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  clientId       String
-  client         Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  number         String
-  issueDate      String
-  dueDate        String
-  amountTtc      Int
-  contested      Boolean      @default(false)
-  remindersPaused      Boolean @default(false)
-  remindersResumedPaid Int     @default(0)
-  payments       Payment[]
-  messages       Message[]
-  proofPieces    ProofPiece[]
-  disputes       Dispute[]
-  paymentPlans   PaymentPlan[]
+  id                   String        @id @default(cuid())
+  organisationId       String
+  organisation         Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  clientId             String
+  client               Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  number               String
+  issueDate            String
+  dueDate              String
+  amountTtc            Int
+  contested            Boolean       @default(false)
+  remindersPaused      Boolean       @default(false)
+  remindersResumedPaid Int           @default(0)
+  payments             Payment[]
+  messages             Message[]
+  proofPieces          ProofPiece[]
+  disputes             Dispute[]
+  paymentPlans         PaymentPlan[]
+  procedures           Procedure[]
 
   @@unique([organisationId, number])
 }
 
 model Payment {
-  id        String  @id @default(cuid())
-  invoiceId String
-  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  date      String
-  amount    Int
-  source    String
+  id         String  @id @default(cuid())
+  invoiceId  String
+  invoice    Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  date       String
+  amount     Int
+  source     String
   externalId String? @unique
 }
 
@@ -248,6 +253,8 @@ model Message {
   attempts            Int           @default(0)
   providerId          String?
   cancelReason        String?
+  deliveredAt         DateTime?
+  bouncedAt           DateTime?
   error               String?
   createdAt           DateTime      @default(now())
 
@@ -314,4 +321,56 @@ model Installment {
   amount  Int
 
   @@unique([planId, rank])
+}
+
+// Commissaires de justice partenaires : liste gérée par Créancia (script `npm run commissaires`).
+model Bailiff {
+  id            String         @id @default(cuid())
+  name          String
+  office        String
+  email         String         @unique
+  phone         String         @default("")
+  address       String         @default("")
+  active        Boolean        @default(true)
+  organisations Organisation[]
+  procedures    Procedure[]
+}
+
+enum ProcedureStatus {
+  ENVOYEE
+  COMMANDEMENT_SIGNIFIE
+  NON_CONTESTATION
+  TITRE_OBTENU
+  SAISIE
+  REGLEE
+  ABANDONNEE
+}
+
+model Procedure {
+  id             String           @id @default(cuid())
+  organisationId String
+  organisation   Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId      String
+  invoice        Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  type           String
+  bailiffId      String
+  bailiff        Bailiff          @relation(fields: [bailiffId], references: [id])
+  status         ProcedureStatus
+  archivePath    String
+  summaryPath    String
+  sentAt         DateTime
+  sentBy         String
+  closedAt       DateTime?
+  events         ProcedureEvent[]
+}
+
+model ProcedureEvent {
+  id          String          @id @default(cuid())
+  procedureId String
+  procedure   Procedure       @relation(fields: [procedureId], references: [id], onDelete: Cascade)
+  status      ProcedureStatus
+  date        String
+  note        String          @default("")
+  createdAt   DateTime        @default(now())
+  createdBy   String
 }

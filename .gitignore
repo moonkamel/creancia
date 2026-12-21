@@ -9,3 +9,4 @@ test-results/
 playwright-report/
 src/generated/
 .superpowers/
+config/commissaires.json

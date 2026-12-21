@@ -6,6 +6,7 @@ import { recordAudit } from '@/server/audit';
 import { connectStripe } from '@/server/payments/connect';
 import { getGateway } from '@/server/payments/gateway';
 import { parseFrenchAmount } from '@/server/import/csv';
+import { chooseBailiff } from '@/server/repos/bailiffs';
 import { SettingsError, updateSettings, type Tone } from '@/server/repos/settings';
 import { requireOrganisation } from '@/server/session';
 
@@ -46,4 +47,13 @@ export async function connectStripeAction(): Promise<void> {
   if (!gateway) redirect('/reglages');
   const url = await connectStripe(organisation.id, user.email, gateway, process.env.AUTH_URL ?? 'http://localhost:3000');
   redirect(url);
+}
+
+/** Choix du commissaire de justice partenaire de l'entreprise. */
+export async function chooseBailiffAction(formData: FormData): Promise<void> {
+  const { user, organisation } = await requireOrganisation();
+  const bailiffId = String(formData.get('bailiffId') ?? '') || null;
+  await chooseBailiff(organisation.id, bailiffId);
+  await recordAudit(organisation.id, user.email, 'commissaire.choisi', { bailiffId });
+  redirect('/reglages?commissaire=ok');
 }

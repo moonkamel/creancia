@@ -13,7 +13,8 @@
     "db:test:prepare": "bash scripts/db-test.sh && dotenv -e .env.test -- prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "worker": "tsx src/worker.ts",
-    "tick": "tsx scripts/tick.ts"
+    "tick": "tsx scripts/tick.ts",
+    "commissaires": "tsx scripts/commissaires.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
@@ -21,9 +22,11 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "date-fns": "^4.4.0",
+    "jszip": "^3.10.2",
     "next": "^15.5.31",
     "next-auth": "^5.0.0-beta.32",
     "papaparse": "^5.7.2",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "pg-boss": "^12.43.0",
     "react": "^19.3.1",
