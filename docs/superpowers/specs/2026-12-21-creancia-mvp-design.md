@@ -4,7 +4,7 @@
 
 ## 1. Intention
 
-Les PME françaises perdent de la trésorerie, et parfois leur survie, à cause des factures payées en retard ou jamais payées. Elles n'ont pas le temps de relancer, n'osent pas réclamer les pénalités, et quand l'amiable échoue, elles abandonnent ou paient un cabinet cher et lent.
+Les TPE françaises perdent de la trésorerie, et parfois leur survie, à cause des factures payées en retard ou jamais payées. Leurs dirigeants n'ont pas le temps de relancer, n'osent pas réclamer les pénalités, et quand l'amiable échoue, elles abandonnent ou paient un cabinet cher et lent.
 
 Créancia est un **logiciel que l'entreprise utilise elle-même**. Il transforme chaque facture émise en **créance prête à être recouvrée** :
 - il relance en son nom, avec le bon ton ;
@@ -21,7 +21,7 @@ Créancia est un **logiciel que l'entreprise utilise elle-même**. Il transforme
 | Opérateur de recouvrement (cabinet nouvelle génération) | Revenu par dossier élevé | Mandat, compte dédié, conformité lourde, besoin de personnel | Écartée |
 
 Pour la manière de se brancher aux données de facturation **[choix Claude]** :
-- **A. Imports simples + un connecteur comptable pour commencer** (CSV/Excel, dépôt de factures PDF ou Factur-X, API Pennylane). ✅ C'est le plus rapide pour atteindre des pilotes. Pennylane est très répandu chez les PME françaises et leurs experts-comptables.
+- **A. Imports simples + un connecteur comptable pour commencer** (CSV/Excel, dépôt de factures PDF ou Factur-X, **transfert par e-mail à une adresse dédiée**, API Pennylane). ✅ C'est le plus rapide pour atteindre des pilotes. Les TPE facturent souvent avec Word, Excel ou de petits outils (Tiime, Abby, Indy, Henrri…), d'où l'importance du dépôt de PDF et du transfert par e-mail. Pennylane couvre celles qui passent par un expert-comptable équipé.
 - B. Connexion directe aux plateformes agréées de facturation électronique. C'est la cible à terme (données de cycle de vie de la facture), mais il y a plus de 100 plateformes avec des API hétérogènes. Ce sera la phase 2, en commençant par une ou deux plateformes.
 - C. Module intégré à un logiciel comptable. Distribution forte, mais on dépend d'un tiers et l'expérience est bridée. Écartée pour le MVP.
 
@@ -50,7 +50,13 @@ Pour la manière de se brancher aux données de facturation **[choix Claude]** :
 - Laisser l'IA envoyer un message que personne n'a jamais validé : un humain valide chaque modèle de scénario.
 
 ## 4. Utilisateurs
-- **Créancier** (l'entreprise cliente de Créancia) : le dirigeant ou la personne qui gère les factures. *Cible prioritaire à confirmer, voir les questions ouvertes.*
+- **Créancier : le dirigeant de TPE** (moins de 10 salariés, choix de l'utilisateur). Il gère ses factures lui-même, entre deux rendez-vous, souvent depuis son téléphone. Il n'a ni le temps ni l'envie d'apprendre un outil de « credit management ». Ce qu'il en tire pour le produit :
+  - **pilote automatique par défaut** : une fois les factures importées, Créancia relance sans qu'il ait à intervenir. Il est seulement sollicité pour ce qui l'exige (mise en demeure, litige, échéancier hors limites, procédure) ;
+  - **un seul utilisateur** par entreprise en v1, plus une invitation possible de l'expert-comptable en lecture seule ;
+  - **mise en route en moins de 5 minutes** jusqu'à la première relance programmée ;
+  - **interface web responsive, pensée pour le mobile** : les validations se font en un geste depuis l'e-mail ou le téléphone ;
+  - **un récapitulatif par e-mail chaque semaine** (« 2 300 € encaissés grâce aux relances, 1 action à valider ») plutôt qu'un tableau de bord à consulter ;
+  - aucun jargon dans l'interface : « Votre client ne répond plus, on peut obtenir un ordre de payer sans procès » plutôt que « L126-1 CPCE ».
 - **Débiteur** (le client qui doit de l'argent) : il ne crée pas de compte et accède à son espace par un lien sécurisé.
 - **Commissaire de justice partenaire** : il reçoit le dossier (v1 : e-mail + archive ZIP/PDF).
 - **Expert-comptable** (v1.1) : accès à plusieurs entreprises clientes, canal de distribution.
@@ -61,7 +67,8 @@ Pour la manière de se brancher aux données de facturation **[choix Claude]** :
 - Inscription, saisie du SIREN, préremplissage via l'API Sirene de l'INSEE (raison sociale, adresse, forme juridique, inscription au RCS).
 - Paramètres : conditions de paiement, taux des pénalités prévu dans les CGV (sinon taux légal par défaut), ton souhaité, signature, adresse d'envoi des relances (domaine de l'entreprise si possible, avec vérification d'authentification de l'e-mail).
 - Connexion du paiement : compte Stripe Connect de l'entreprise, carte et prélèvement SEPA, plus le RIB pour les virements.
-- Import des factures : CSV/Excel avec correspondance des colonnes, dépôt de PDF ou Factur-X avec extraction automatique relue par l'utilisateur, ou connexion Pennylane.
+- Import des factures : CSV/Excel avec correspondance des colonnes, dépôt de PDF ou Factur-X avec extraction automatique relue par l'utilisateur, **transfert par e-mail** (chaque entreprise a une adresse du type `factures+atelier-vert@creancia.fr` ; il suffit de mettre cette adresse en copie lors de l'envoi d'une facture), ou connexion Pennylane.
+- **Parcours de démarrage pour TPE**, en 4 étapes et moins de 5 minutes : SIREN → déposer ou transférer ses factures en cours → choisir le ton (cordial / neutre / ferme) → activer le pilote automatique. Le paiement en ligne (Stripe) et le domaine d'envoi peuvent être configurés plus tard ; d'ici là, les relances indiquent le RIB.
 
 ### 5.2 Tableau de bord
 ```
@@ -162,7 +169,7 @@ Envoi par e-mail au partenaire choisi. Le suivi (commandement signifié, procès
 ## 10. Petites décisions prises [choix Claude]
 - Interface en français uniquement en v1.
 - Pas de facturation de Créancia dans le MVP : les pilotes sont gratuits, la tarification vient après.
-- Validation humaine obligatoire pour toute mise en demeure et tout message sur une facture de plus de 10 000 € (seuil réglable).
+- Validation par le dirigeant obligatoire pour toute mise en demeure et tout message sur une facture de plus de 5 000 € (seuil réglable). La validation se fait en un geste depuis l'e-mail de notification. Sans réponse sous 3 jours, l'étape est reportée, jamais envoyée d'office.
 - Liste des commissaires de justice partenaires gérée par Créancia, chaque entreprise choisit le sien.
 
 ## 11. Laissé à l'appréciation de l'équipe qui construit
@@ -170,5 +177,9 @@ Envoi par e-mail au partenaire choisi. Le suivi (commandement signifié, procès
 - Format exact de l'archive et de la fiche de synthèse.
 - Choix précis du prestataire d'e-mail et de l'hébergeur, parmi les critères ci-dessus.
 
-## 12. Questions ouvertes
-- *(à remplir avec les réponses de l'utilisateur)*
+## 12. Décisions de l'utilisateur
+- Modèle : logiciel utilisé par l'entreprise, commissaires de justice partenaires (pas d'opérateur de recouvrement).
+- Premier utilisateur : le dirigeant de TPE.
+
+## 13. Questions ouvertes
+- Aucune qui bloque la construction. À vérifier par un juriste avant les pilotes : le texte définitif de L126-1 à L126-6 et de son décret (frais, point de départ du délai d'un mois, forme du commandement), et les modèles de relance et de mise en demeure.
