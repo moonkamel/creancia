@@ -1,3 +1,4 @@
+import { BOSS_ORDER } from '@/server/boss';
 import { computeLateCharges, type LateCharges } from '@/domain/penalties';
 import { reminderBlock, type BlockReason } from '@/domain/reminder-rules';
 import type { StepKind } from '@/domain/scenario';
@@ -11,15 +12,23 @@ const include = {
   messages: true,
   paymentPlans: { where: { status: { in: ['ACCEPTE', 'EN_ATTENTE'] } }, orderBy: { proposedAt: 'desc' }, take: 1 },
   procedures: { where: { status: { notIn: ['REGLEE', 'ABANDONNEE'] } }, take: 1 },
-  organisation: { include: { scenario: { include: { steps: true } }, users: { orderBy: { email: 'asc' } } } },
+  organisation: { include: { scenario: { include: { steps: true } }, users: { orderBy: BOSS_ORDER } } },
 } satisfies Prisma.InvoiceInclude;
 
 export function loadInvoiceState(invoiceId: string) {
   return prisma.invoice.findUnique({ where: { id: invoiceId }, include });
 }
 
-export function loadOrgInvoiceStates(orgId: string) {
-  return prisma.invoice.findMany({ where: { organisationId: orgId }, include });
+/** Factures encore dues de l'entreprise (les soldées ne sont pas relues à chaque passage). */
+export async function loadOrgInvoiceStates(orgId: string) {
+  const open = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT i.id FROM "Invoice" i
+    LEFT JOIN "Payment" p ON p."invoiceId" = i.id
+    WHERE i."organisationId" = ${orgId}
+    GROUP BY i.id, i."amountTtc"
+    HAVING COALESCE(SUM(p.amount), 0) < i."amountTtc"`;
+  if (!open.length) return [];
+  return prisma.invoice.findMany({ where: { id: { in: open.map((r) => r.id) } }, include });
 }
 
 export type InvoiceState = NonNullable<Awaited<ReturnType<typeof loadInvoiceState>>>;
@@ -62,5 +71,5 @@ export function chargesFor(s: InvoiceState, kind: StepKind, today: ISODate, rate
   });
 }
 
-/** Le dirigeant : premier utilisateur de l'entreprise. */
+/** Le dirigeant : premier utilisateur inscrit dans l'entreprise. */
 export const bossEmail = (s: InvoiceState) => s.organisation.users[0]?.email ?? null;

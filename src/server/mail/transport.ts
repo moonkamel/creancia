@@ -31,11 +31,15 @@ export function fileTransport(dir: string): MailTransport {
   };
 }
 
-export function brevoTransport(apiKey: string, fromEmail: string, fetchImpl: typeof fetch = fetch): MailTransport {
+/** Au-delà, l'appel à Brevo est abandonné : l'envoi est retenté au passage suivant. */
+const BREVO_TIMEOUT_MS = 30_000;
+
+export function brevoTransport(apiKey: string, fromEmail: string, fetchImpl: typeof fetch = fetch, timeoutMs = BREVO_TIMEOUT_MS): MailTransport {
   return {
     async send(m) {
       const res = await fetchImpl('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
+        signal: AbortSignal.timeout(timeoutMs),
         headers: { 'api-key': apiKey, 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({
           sender: { name: m.fromName, email: fromEmail },
@@ -48,6 +52,8 @@ export function brevoTransport(apiKey: string, fromEmail: string, fetchImpl: typ
             ? { attachment: m.attachments.map((a) => ({ name: a.name, content: a.content.toString('base64') })) }
             : {}),
         }),
+      }).catch((e: Error) => {
+        throw new Error(e.name === 'TimeoutError' ? 'Brevo ne répond pas : envoi abandonné' : `Brevo injoignable : ${e.message}`);
       });
       if (!res.ok) throw new Error(`Brevo a refusé l'envoi (HTTP ${res.status})`);
       const data = (await res.json()) as { messageId?: string };

@@ -91,6 +91,8 @@ model User {
   email          String        @unique
   emailVerified  DateTime?
   image          String?
+  /// Date d'inscription : le premier inscrit de l'entreprise est son dirigeant.
+  createdAt      DateTime      @default(now())
   organisationId String?
   organisation   Organisation? @relation(fields: [organisationId], references: [id])
   accounts       Account[]

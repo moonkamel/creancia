@@ -3,6 +3,7 @@ import { MIN_GAP_DAYS } from '@/domain/scenario';
 import type { ISODate } from '@/domain/types';
 import { recordAudit } from '@/server/audit';
 import { prisma } from '@/server/db';
+import { withInvoiceLock } from '@/server/lock';
 import { addPayment } from '@/server/repos/invoices';
 import { outstandingOf, loadInvoiceState, totalPaid } from './state';
 
@@ -45,16 +46,19 @@ export async function refuseMessage(messageId: string, actor: string): Promise<D
 export async function markPaidFromMessage(messageId: string, actor: string, today: ISODate): Promise<DecisionResult> {
   const m = await prisma.message.findUnique({ where: { id: messageId } });
   if (!m) return NOT_PENDING;
-  const s = await loadInvoiceState(m.invoiceId);
-  if (!s) return NOT_PENDING;
-  const remaining = outstandingOf(s);
-  if (remaining > 0) await addPayment(s.id, { date: today, amount: remaining }, 'MANUEL');
-  await prisma.message.updateMany({
-    where: { invoiceId: s.id, status: { in: [...PENDING] } },
-    data: { status: 'ANNULE', cancelReason: 'Facture déclarée payée', decidedAt: new Date(), decidedBy: actor },
+  // Sous le verrou de la facture, comme l'envoi : un envoi en cours finit avant, un envoi suivant voit le paiement.
+  return withInvoiceLock(m.invoiceId, async () => {
+    const s = await loadInvoiceState(m.invoiceId);
+    if (!s) return NOT_PENDING;
+    const remaining = outstandingOf(s);
+    if (remaining > 0) await addPayment(s.id, { date: today, amount: remaining }, 'MANUEL');
+    await prisma.message.updateMany({
+      where: { invoiceId: s.id, status: { in: [...PENDING] } },
+      data: { status: 'ANNULE', cancelReason: 'Facture déclarée payée', decidedAt: new Date(), decidedBy: actor },
+    });
+    await recordAudit(m.organisationId, actor, 'facture.declaree_payee', { invoiceId: s.id, montant: remaining });
+    return { ok: true } as const;
   });
-  await recordAudit(m.organisationId, actor, 'facture.declaree_payee', { invoiceId: s.id, montant: remaining });
-  return { ok: true };
 }
 
 /** Pause ou reprise. À la reprise, les paiements déjà reçus ne bloquent plus les relances. */

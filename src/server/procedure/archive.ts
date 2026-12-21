@@ -1,3 +1,4 @@
+import { BOSS_ORDER } from '@/server/boss';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { formatEuros } from '@/domain/compose';
@@ -81,7 +82,7 @@ async function loadInvoice(orgId: string, invoiceId: string) {
       proofPieces: true,
       disputes: true,
       messages: { where: { status: 'ENVOYE' } },
-      organisation: { include: { users: { orderBy: { email: 'asc' } } } },
+      organisation: { include: { users: { orderBy: BOSS_ORDER } } },
     },
   });
   if (!inv) throw new Error('Facture introuvable');

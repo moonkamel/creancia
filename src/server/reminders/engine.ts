@@ -1,9 +1,11 @@
+import { BOSS_ORDER } from '@/server/boss';
+import { withInvoiceLock } from '@/server/lock';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { composeMessage, renderTemplate } from '@/domain/compose';
 import { daysBetween, todayParis } from '@/domain/dates';
 import { MissingRateError, type LateCharges } from '@/domain/penalties';
-import { BLOCK_LABELS, requiresApproval } from '@/domain/reminder-rules';
+import { BLOCK_LABELS, requiresApproval, type BlockReason } from '@/domain/reminder-rules';
 import { selectStep, type StepKind } from '@/domain/scenario';
 import type { ISODate, RatePeriod } from '@/domain/types';
 import { Prisma, type MessageStatus } from '@/generated/prisma/client';
@@ -95,7 +97,8 @@ async function sendDue(today: ISODate, now: Date, transport: MailTransport, rate
     }
     if (!(await transition(msg.id, msg.status, { status: 'ENVOI_EN_COURS', claimedAt: now }))) continue;
     try {
-      await sendOne(msg, today, now, transport, rates, report);
+      // Sous le verrou de la facture : un paiement déclaré pendant ce temps est vu avant l'envoi, ou attend sa fin.
+      await withInvoiceLock(msg.invoiceId, () => sendOne(msg, today, now, transport, rates, report));
     } catch (e) {
       // Erreur imprévue (base, calcul) : le message ne doit pas rester « en cours ».
       await prisma.message.updateMany({
@@ -126,7 +129,7 @@ async function alertStaleSync(orgId: string, today: ISODate, transport: MailTran
     data: { stripeSyncAlertedOn: today },
   });
   if (count === 0) return;
-  const boss = await prisma.user.findFirst({ where: { organisationId: orgId }, orderBy: { email: 'asc' } });
+  const boss = await prisma.user.findFirst({ where: { organisationId: orgId }, orderBy: BOSS_ORDER });
   if (!boss) return;
   try {
     await sendStripeSyncAlert(transport, boss.email);
@@ -147,12 +150,23 @@ async function failInterrupted(now: Date, report: TickReport) {
   report.failed += r.count;
 }
 
+/** Blocages que le dirigeant lève lui-même : l'étape prévue doit rester disponible. */
+const RESUMABLE_BLOCKS: BlockReason[] = ['RELANCES_INACTIVES', 'PAUSE'];
+
 async function sendOne(
   msg: { id: string; invoiceId: string; organisationId: string; status: MessageStatus; kind: StepKind; subject: string; body: string; attempts: number; aiUsed: boolean },
   today: ISODate, now: Date, transport: MailTransport, rates: RatePeriod[], report: TickReport,
 ) {
   const s = await loadInvoiceState(msg.invoiceId);
   const block = s ? blockFor(s) : 'SOLDEE';
+  if (s && block && RESUMABLE_BLOCKS.includes(block)) {
+    // Arrêt choisi par le dirigeant et réversible : le message est retiré pour que l'étape soit
+    // replanifiée (préavis compris) à la reprise, au lieu d'être consommée.
+    await prisma.message.delete({ where: { id: msg.id } });
+    await recordAudit(msg.organisationId, ACTOR, 'relance.retiree', { messageId: msg.id, invoiceId: msg.invoiceId, motif: block });
+    report.cancelled++;
+    return;
+  }
   if (!s || block) {
     await prisma.message.update({ where: { id: msg.id }, data: { status: 'ANNULE', cancelReason: BLOCK_LABELS[block!] } });
     await recordAudit(msg.organisationId, ACTOR, 'relance.annulee', { messageId: msg.id, motif: block });
@@ -320,19 +334,48 @@ async function planOrganisation(orgId: string, today: ISODate, now: Date, transp
     });
     if (needsApproval) {
       report.awaitingApproval++;
-      const to = bossEmail(s);
-      if (to) {
-        try {
-          await sendApprovalRequest(transport, to, {
-            messageId: created.id, kind: step.kind, clientName: s.client.name, invoiceNumber: s.number, subject, preview: composed.text,
-          });
-        } catch (e) {
-          await recordAudit(orgId, ACTOR, 'validation.echec_envoi', { messageId: created.id, erreur: (e as Error).message });
-        }
-      }
+      await requestApproval(transport, bossEmail(s), orgId, {
+        messageId: created.id, kind: step.kind, clientName: s.client.name, invoiceNumber: s.number, subject, preview: composed.text,
+      });
     } else {
       report.planned++;
     }
+  }
+}
+
+/**
+ * Envoie la demande de validation au dirigeant. Si elle ne part pas, le délai de 3 jours ne court pas
+ * (approvalRequestedAt remis à vide) et un passage suivant la renvoie.
+ */
+async function requestApproval(
+  transport: MailTransport, to: string | null, orgId: string,
+  m: { messageId: string; kind: StepKind; clientName: string; invoiceNumber: string; subject: string; preview: string },
+) {
+  try {
+    if (!to) throw new Error("aucun utilisateur à prévenir dans l'entreprise");
+    await sendApprovalRequest(transport, to, m);
+  } catch (e) {
+    await prisma.message.updateMany({ where: { id: m.messageId, status: 'A_VALIDER' }, data: { approvalRequestedAt: null } });
+    await recordAudit(orgId, ACTOR, 'validation.echec_envoi', { messageId: m.messageId, erreur: (e as Error).message });
+  }
+}
+
+async function resendApprovalRequests(orgId: string, now: Date, transport: MailTransport) {
+  const unsent = await prisma.message.findMany({
+    where: { organisationId: orgId, status: 'A_VALIDER', approvalRequestedAt: null },
+    include: { invoice: { include: { client: true } } },
+  });
+  if (!unsent.length) return;
+  const boss = await prisma.user.findFirst({ where: { organisationId: orgId }, orderBy: BOSS_ORDER });
+  for (const m of unsent) {
+    // Réservation : une exécution concurrente ne renvoie pas la même demande.
+    const { count } = await prisma.message.updateMany({
+      where: { id: m.id, status: 'A_VALIDER', approvalRequestedAt: null }, data: { approvalRequestedAt: now },
+    });
+    if (count === 0) continue;
+    await requestApproval(transport, boss?.email ?? null, orgId, {
+      messageId: m.id, kind: m.kind, clientName: m.invoice.client.name, invoiceNumber: m.invoice.number, subject: m.subject, preview: m.text,
+    });
   }
 }
 
@@ -343,7 +386,7 @@ async function sendNotices(orgId: string, today: ISODate, transport: MailTranspo
     orderBy: { createdAt: 'asc' },
   });
   if (!pending.length) return;
-  const boss = await prisma.user.findFirst({ where: { organisationId: orgId }, orderBy: { email: 'asc' } });
+  const boss = await prisma.user.findFirst({ where: { organisationId: orgId }, orderBy: BOSS_ORDER });
   if (!boss) return;
   // On réserve d'abord, pour qu'une exécution concurrente n'envoie pas un second préavis.
   const claimed = [];
@@ -388,6 +431,7 @@ export async function runReminderTick(opts: TickOptions): Promise<TickReport> {
   report.plansBroken = await checkPlans(today, transport);
   const orgs = await prisma.scenario.findMany({ where: { activatedAt: { not: null } }, select: { organisationId: true } });
   for (const { organisationId } of orgs) {
+    await resendApprovalRequests(organisationId, now, transport);
     await planOrganisation(organisationId, today, now, transport, draft, rates, report);
     await sendNotices(organisationId, today, transport);
   }

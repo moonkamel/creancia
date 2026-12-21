@@ -62,6 +62,20 @@ export async function getReminderDashboard(orgId: string, today: ISODate) {
   const missingEmail = open.filter(
     (i) => i.amountTtc > i.payments.reduce((s, p) => s + p.amount, 0) && !i.client.email?.trim(),
   ).length;
+  // Paiement partiel reçu depuis la dernière reprise : les relances sont arrêtées jusqu'à ce que le dirigeant les reprenne.
+  const partlyPaid = await prisma.invoice.findMany({
+    where: {
+      organisationId: orgId, contested: false, remindersPaused: false, dueDate: { lt: today },
+      paymentPlans: { none: { status: { in: ['ACCEPTE', 'EN_ATTENTE'] } } },
+      procedures: { none: { status: { notIn: ['REGLEE', 'ABANDONNEE'] } } },
+    },
+    include: { payments: true, client: true },
+    orderBy: { dueDate: 'asc' },
+  });
+  const stoppedByPartialPayment = partlyPaid
+    .map((i) => ({ i, paid: i.payments.reduce((n, p) => n + p.amount, 0) }))
+    .filter(({ i, paid }) => paid > i.remindersResumedPaid && paid < i.amountTtc)
+    .map(({ i, paid }) => ({ invoiceId: i.id, clientName: i.client.name, number: i.number, outstanding: i.amountTtc - paid }));
   const [plans, disputes] = await Promise.all([
     prisma.paymentPlan.findMany({
       where: { organisationId: orgId, status: 'EN_ATTENTE' },
@@ -90,5 +104,6 @@ export async function getReminderDashboard(orgId: string, today: ISODate) {
     })),
     missingEmail,
     prescriptionSoon,
+    stoppedByPartialPayment,
   };
 }

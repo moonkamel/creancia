@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/server/db';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
 import { runReminderTick } from '@/server/reminders/engine';
-import { approveMessage } from '@/server/reminders/decisions';
+import { approveMessage, setPaused } from '@/server/reminders/decisions';
 import { getReminderStatus } from '@/server/reminders/status';
 import { addPayment } from '@/server/repos/invoices';
 import { ensureScenario, setActivation } from '@/server/repos/scenarios';
 import type { PaidSession, PaymentGateway } from '@/server/payments/gateway';
 import { verifyDebtorToken } from '@/server/tokens';
+import { withInvoiceLock } from '@/server/lock';
 import { createOrg, resetDb } from '../helpers/db';
 
 const CLIENT_EMAIL = 'compta@dupont.fr';
@@ -164,6 +165,32 @@ describe('runReminderTick', () => {
     expect(toClient()).toHaveLength(0);
   });
 
+  it('relances désactivées puis réactivées : l’étape prévue n’est pas perdue', async () => {
+    const { org } = await setup();
+    await tick('2026-09-25');
+    await setActivation(org.id, false);
+    await tick('2026-09-26');
+    expect(toClient()).toHaveLength(0);
+    await setActivation(org.id, true);
+    sent = [];
+    await tick('2026-09-27');
+    await tick('2026-09-28');
+    expect(toClient()).toHaveLength(1);
+    expect((await messages()).filter((m) => m.status === 'ENVOYE')).toHaveLength(1);
+  });
+
+  it('pause puis reprise : l’étape prévue n’est pas perdue', async () => {
+    const { org, invoice } = await setup();
+    await tick('2026-09-25');
+    await setPaused(org.id, invoice.id, true, BOSS_EMAIL);
+    await tick('2026-09-26');
+    await setPaused(org.id, invoice.id, false, BOSS_EMAIL);
+    sent = [];
+    await tick('2026-09-27');
+    await tick('2026-09-28');
+    expect(toClient()).toHaveLength(1);
+  });
+
   it('mise en demeure soumise à validation, puis reportée sans réponse', async () => {
     const { consume } = await setup();
     await consume('RAPPEL', '2026-09-26');
@@ -191,6 +218,36 @@ describe('runReminderTick', () => {
     const m = (await messages())[0];
     expect(m.kind).toBe('CONSTAT');
     expect(m.status).toBe('A_VALIDER');
+  });
+
+  it('demande de validation qui n’a pas pu partir : renvoyée au passage suivant, délai compté depuis le renvoi', async () => {
+    await setup({ amountTtc: 1230000 });
+    failFor = BOSS_EMAIL;
+    await tick('2026-10-01');
+    expect(toBoss()).toHaveLength(0);
+    failFor = null;
+    await tick('2026-10-02');
+    expect(toBoss().filter((m) => m.subject.startsWith('À valider'))).toHaveLength(1);
+    await tick('2026-10-03');
+    expect(toBoss().filter((m) => m.subject.startsWith('À valider'))).toHaveLength(1);
+    expect((await tick('2026-10-04')).postponed).toBe(0);
+    expect((await tick('2026-10-05')).postponed).toBe(1);
+  });
+
+  it('paiement enregistré pendant que l’envoi attend la facture : l’envoi est annulé', async () => {
+    const { invoice } = await setup();
+    await tick('2026-09-25');
+    let running: Promise<unknown> | undefined;
+    await withInvoiceLock(invoice.id, async () => {
+      running = tick('2026-09-26');
+      for (let i = 0; i < 100 && (await messages())[0].status !== 'ENVOI_EN_COURS'; i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 200));
+      // Ce que fait « Déjà payée » : le solde est enregistré sous le verrou de la facture.
+      await addPayment(invoice.id, { date: '2026-09-26', amount: 480000 }, 'MANUEL');
+    });
+    await running;
+    expect(toClient()).toHaveLength(0);
+    expect((await messages())[0].status).toBe('ANNULE');
   });
 
   it('message approuvé envoyé sans préavis', async () => {

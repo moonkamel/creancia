@@ -1,3 +1,4 @@
+import { BOSS_ORDER } from '@/server/boss';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -136,7 +137,7 @@ async function mailDossier(
     where: { id: procedureId, organisationId: orgId },
     include: {
       bailiff: true,
-      invoice: { include: { client: true, organisation: { include: { users: { orderBy: { email: 'asc' } } } } } },
+      invoice: { include: { client: true, organisation: { include: { users: { orderBy: BOSS_ORDER } } } } },
     },
   });
   const org = p.invoice.organisation;

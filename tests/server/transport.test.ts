@@ -24,6 +24,14 @@ describe('brevoTransport', () => {
     expect(body.textContent).toBe('Bonjour');
   });
 
+  it('abandonne un appel à Brevo resté sans réponse', async () => {
+    const fetchImpl = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))),
+    );
+    await expect(brevoTransport('k', 'relances@creancia.fr', fetchImpl as unknown as typeof fetch, 50).send(mail)).rejects.toThrow(/Brevo/);
+  });
+
   it('lève une erreur si Brevo refuse', async () => {
     const fetchImpl = vi.fn(async () => new Response('{"code":"unauthorized"}', { status: 401 }));
     await expect(brevoTransport('k', 'relances@creancia.fr', fetchImpl).send(mail)).rejects.toThrow(/401/);

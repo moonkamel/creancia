@@ -1,3 +1,4 @@
+import { BOSS_ORDER } from '@/server/boss';
 import { z } from 'zod';
 import { addMonths } from '@/domain/dates';
 import { latestOpening, type BodaccNotice } from '@/domain/bodacc';
@@ -102,7 +103,7 @@ export async function checkCollectiveProcedures(
       ]);
       report.detected++;
       await recordAudit(client.organisationId, 'creancia', 'bodacc.procedure_detectee', { clientId: client.id, publication: opening });
-      const boss = await prisma.user.findFirst({ where: { organisationId: client.organisationId }, orderBy: { email: 'asc' } });
+      const boss = await prisma.user.findFirst({ where: { organisationId: client.organisationId }, orderBy: BOSS_ORDER });
       if (boss) {
         try {
           await sendCollectiveProcedureAlert(deps.transport ?? getTransport(), boss.email, {

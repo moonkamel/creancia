@@ -50,3 +50,25 @@ describe('prescriptionSoon', () => {
     expect(r.prescriptionSoon).toEqual([{ invoiceId: soon.id, clientName: 'Vieux client', number: 'P-1', prescriptionDate: '2027-02-01' }]);
   });
 });
+
+describe('relances arrêtées par un paiement partiel', () => {
+  it('signale la facture en retard à moitié payée, pas celle soldée ni celle sous échéancier', async () => {
+    const org = await createOrg({ siren: '732829320' });
+    const client = await prisma.client.create({ data: { organisationId: org.id, name: 'Martin SARL', commercant: 'OUI', email: 'c@x.fr' } });
+    const inv = (number: string) =>
+      prisma.invoice.create({ data: { organisationId: org.id, clientId: client.id, number, issueDate: '2026-09-01', dueDate: '2026-10-01', amountTtc: 90000 } });
+    const partial = await inv('P-1');
+    const paid = await inv('P-2');
+    const planned = await inv('P-3');
+    await prisma.payment.createMany({
+      data: [
+        { invoiceId: partial.id, date: '2026-10-10', amount: 30000, source: 'MANUEL' },
+        { invoiceId: paid.id, date: '2026-10-10', amount: 90000, source: 'MANUEL' },
+        { invoiceId: planned.id, date: '2026-10-10', amount: 30000, source: 'MANUEL' },
+      ],
+    });
+    await prisma.paymentPlan.create({ data: { organisationId: org.id, invoiceId: planned.id, status: 'ACCEPTE', total: 60000, paidAtStart: 30000 } });
+    const r = await getReminderDashboard(org.id, '2026-11-15');
+    expect(r.stoppedByPartialPayment).toEqual([{ invoiceId: partial.id, clientName: 'Martin SARL', number: 'P-1', outstanding: 60000 }]);
+  });
+});

@@ -73,7 +73,7 @@ export default async function Home() {
           </ul>
         </div>
       )}
-      {(r.plansToReview.length > 0 || r.openDisputes.length > 0 || r.prescriptionSoon.length > 0) && (
+      {(r.plansToReview.length > 0 || r.openDisputes.length > 0 || r.prescriptionSoon.length > 0 || r.stoppedByPartialPayment.length > 0) && (
         <div className="card stack" data-testid="a-traiter">
           <h2>À traiter</h2>
           <ul className="invoice-list">
@@ -87,6 +87,14 @@ export default async function Home() {
               <li key={d.disputeId}>
                 <Link href={`/factures/${d.invoiceId}`}>{d.clientName} · {d.number}</Link>{' '}
                 <span className="muted">Litige signalé : {d.reason}</span>
+              </li>
+            ))}
+            {r.stoppedByPartialPayment.map((p) => (
+              <li key={p.invoiceId} data-testid="paiement-partiel">
+                <Link href={`/factures/${p.invoiceId}`}>{p.clientName} · {p.number}</Link>{' '}
+                <span className="muted">
+                  Paiement partiel reçu, relances arrêtées : il reste <Money cents={p.outstanding} />. Reprenez-les depuis la fiche si le reste est dû.
+                </span>
               </li>
             ))}
             {r.prescriptionSoon.map((p) => (
