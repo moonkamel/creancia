@@ -1,0 +1,102 @@
+import { formatEuros, frDate, groupIban, textToHtml } from '@/domain/compose';
+import type { Cents, ISODate } from '@/domain/types';
+import type { MailTransport } from '@/server/mail/transport';
+import { debtorLink } from '@/server/tokens';
+
+export const DISPUTE_LABELS = {
+  NON_LIVRE: 'Non livré ou non réalisé',
+  NON_CONFORME: 'Non conforme à la commande',
+  DEJA_PAYE: 'Déjà payé',
+  MONTANT_ERRONE: 'Montant erroné',
+  AUTRE: 'Autre',
+} as const;
+export type DisputeReasonCode = keyof typeof DISPUTE_LABELS;
+
+const appUrl = (path: string) => `${(process.env.AUTH_URL ?? 'http://localhost:3000').replace(/\/$/, '')}${path}`;
+const SIGN_OFF = "L'équipe Créancia";
+
+async function send(transport: MailTransport, to: string, fromName: string, subject: string, lines: string[], replyTo?: string) {
+  const text = lines.join('\n\n');
+  await transport.send({ to, fromName, replyTo, subject, text, html: textToHtml(text) });
+}
+
+export interface PlanMailInput {
+  orgName: string;
+  clientName: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  installments: { dueDate: ISODate; amount: Cents }[];
+  iban: string | null;
+  bic: string | null;
+}
+
+const scheduleLines = (p: PlanMailInput) => p.installments.map((i, n) => `- ${n + 1}. le ${frDate(i.dueDate)} : ${formatEuros(i.amount)}`).join('\n');
+
+/** Au dirigeant : échéancier accepté automatiquement, ou à examiner. */
+export async function notifyBossPlan(transport: MailTransport, to: string, p: PlanMailInput, accepted: boolean) {
+  await send(transport, to, 'Créancia', `${accepted ? 'Échéancier accepté' : 'Échéancier à examiner'} : ${p.clientName} (${p.invoiceNumber})`, [
+    'Bonjour,',
+    accepted
+      ? `${p.clientName} a choisi de régler la facture ${p.invoiceNumber} en ${p.installments.length} fois, dans les limites que vous avez fixées. L'échéancier est accepté et les relances sont arrêtées.`
+      : `${p.clientName} propose de régler la facture ${p.invoiceNumber} en ${p.installments.length} fois, au-delà des limites que vous avez fixées. Les relances sont suspendues en attendant votre décision.`,
+    scheduleLines(p),
+    `${accepted ? 'Voir la facture' : 'Accepter ou refuser'} : ${appUrl(`/factures/${p.invoiceId}`)}`,
+    SIGN_OFF,
+  ]);
+}
+
+/** Au débiteur : son échéancier accepté, ou sa proposition transmise, ou refusée. */
+export async function notifyDebtorPlan(transport: MailTransport, to: string, p: PlanMailInput, outcome: 'ACCEPTE' | 'TRANSMIS' | 'REFUSE', replyTo?: string) {
+  const subject = {
+    ACCEPTE: `Votre échéancier pour la facture ${p.invoiceNumber} est accepté`,
+    TRANSMIS: `Votre proposition d'échéancier pour la facture ${p.invoiceNumber}`,
+    REFUSE: `Votre proposition d'échéancier pour la facture ${p.invoiceNumber}`,
+  }[outcome];
+  const body =
+    outcome === 'ACCEPTE'
+      ? [
+          `${p.orgName} accepte que vous régliez la facture ${p.invoiceNumber} selon ce calendrier :`,
+          scheduleLines(p),
+          ...(p.iban ? [`Règlement par virement : IBAN ${groupIban(p.iban)}${p.bic ? `, BIC ${p.bic}` : ''} — référence ${p.invoiceNumber}`] : []),
+          `Payer en ligne ou suivre votre échéancier : ${debtorLink(p.invoiceId)}`,
+        ]
+      : outcome === 'TRANSMIS'
+        ? [`Votre proposition de régler la facture ${p.invoiceNumber} en ${p.installments.length} fois a été transmise à ${p.orgName}, qui vous répondra.`]
+        : [`${p.orgName} n'a pas retenu votre proposition d'échéancier pour la facture ${p.invoiceNumber} et reviendra vers vous.`, `Votre espace : ${debtorLink(p.invoiceId)}`];
+  await send(transport, to, `${p.orgName} (via Créancia)`, subject, ['Bonjour,', ...body, `Cordialement,\n${p.orgName}`], replyTo);
+}
+
+/** Au dirigeant : litige signalé par le client. */
+export async function notifyBossDispute(
+  transport: MailTransport,
+  to: string,
+  d: { clientName: string; invoiceId: string; invoiceNumber: string; reason: DisputeReasonCode; comment: string; pieces: number },
+) {
+  await send(transport, to, 'Créancia', `Problème signalé par ${d.clientName} sur la facture ${d.invoiceNumber}`, [
+    'Bonjour,',
+    `${d.clientName} signale un problème sur la facture ${d.invoiceNumber}. Les relances sont arrêtées sur cette facture.`,
+    `Motif : ${DISPUTE_LABELS[d.reason]}${d.comment ? `\nCommentaire : ${d.comment}` : ''}${d.pieces ? `\nPièces jointes : ${d.pieces}` : ''}`,
+    `Voir le litige : ${appUrl(`/factures/${d.invoiceId}`)}`,
+    SIGN_OFF,
+  ]);
+}
+
+/** Au dirigeant : échéancier non respecté, les relances reprennent. */
+export async function notifyBossPlanBroken(transport: MailTransport, to: string, d: { clientName: string; invoiceId: string; invoiceNumber: string }) {
+  await send(transport, to, 'Créancia', `Échéancier non respecté : ${d.clientName} (${d.invoiceNumber})`, [
+    'Bonjour,',
+    `${d.clientName} n'a pas réglé une mensualité de son échéancier pour la facture ${d.invoiceNumber}. Les relances reprennent.`,
+    `Voir la facture : ${appUrl(`/factures/${d.invoiceId}`)}`,
+    SIGN_OFF,
+  ]);
+}
+
+/** Au dirigeant : paiement reçu en ligne. */
+export async function notifyBossPayment(transport: MailTransport, to: string, d: { clientName: string; invoiceId: string; invoiceNumber: string; amount: Cents }) {
+  await send(transport, to, 'Créancia', `Paiement reçu : ${formatEuros(d.amount)} pour la facture ${d.invoiceNumber}`, [
+    'Bonjour,',
+    `${d.clientName} a payé ${formatEuros(d.amount)} en ligne pour la facture ${d.invoiceNumber}. Les relances sont arrêtées sur cette facture.`,
+    `Voir la facture : ${appUrl(`/factures/${d.invoiceId}`)}`,
+    SIGN_OFF,
+  ]);
+}

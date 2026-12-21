@@ -24,8 +24,8 @@ export function formatEuros(cents: Cents): string {
   return `${neg ? '-' : ''}${units},${String(abs % 100).padStart(2, '0')} €`;
 }
 
-const frDate = (d: ISODate) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
-const groupIban = (iban: string) => iban.replace(/(.{4})/g, '$1 ').trim();
+export const frDate = (d: ISODate) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+export const groupIban = (iban: string) => iban.replace(/(.{4})/g, '$1 ').trim();
 
 export function renderTemplate(tpl: string, v: { client: string; entreprise: string; facture: string }): string {
   return tpl.replace(/\{(client|entreprise|facture)\}/g, (_, k: keyof typeof v) => v[k]);
