@@ -1,0 +1,251 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { prisma } from '@/server/db';
+import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
+import { runReminderTick } from '@/server/reminders/engine';
+import { getReminderStatus } from '@/server/reminders/status';
+import { addPayment } from '@/server/repos/invoices';
+import { ensureScenario, setActivation } from '@/server/repos/scenarios';
+import { createOrg, resetDb } from '../helpers/db';
+
+const CLIENT_EMAIL = 'compta@dupont.fr';
+const BOSS_EMAIL = 'marie@atelier.fr';
+let sent: OutgoingMail[];
+let failFor: string | null;
+const transport: MailTransport = {
+  async send(m) {
+    if (failFor && m.to === failFor) throw new Error('boîte inexistante');
+    sent.push(m);
+    return { id: `id-${sent.length}` };
+  },
+};
+const tick = (today: string) => runReminderTick({ today, now: new Date(`${today}T08:00:00Z`), transport, draft: null });
+const toClient = () => sent.filter((m) => m.to === CLIENT_EMAIL);
+const toBoss = () => sent.filter((m) => m.to === BOSS_EMAIL);
+
+async function setup(opts: { amountTtc?: number; commercant?: 'OUI' | 'NON'; email?: string | null; activate?: boolean; rates?: boolean } = {}) {
+  if (opts.rates !== false) {
+    await prisma.referenceRate.createMany({
+      data: [
+        { start: '2026-01-01', bceRefiPct: 2.15, legalRateProPct: 3 },
+        { start: '2026-07-01', bceRefiPct: 2.4, legalRateProPct: 3 },
+      ],
+    });
+  }
+  const org = await createOrg();
+  await prisma.organisation.update({ where: { id: org.id }, data: { iban: 'FR7630006000011234567890189' } });
+  await prisma.user.create({ data: { email: BOSS_EMAIL, organisationId: org.id } });
+  const scenario = await ensureScenario(org.id);
+  if (opts.activate !== false) await setActivation(org.id, true);
+  const client = await prisma.client.create({
+    data: {
+      organisationId: org.id, name: 'Dupont BTP', commercant: opts.commercant ?? 'OUI',
+      email: opts.email === undefined ? CLIENT_EMAIL : opts.email,
+    },
+  });
+  const invoice = await prisma.invoice.create({
+    data: {
+      organisationId: org.id, clientId: client.id, number: 'F-1001', issueDate: '2026-09-01',
+      dueDate: '2026-10-01', amountTtc: opts.amountTtc ?? 480000,
+    },
+  });
+  const step = (kind: string) => scenario.steps.find((s) => s.kind === kind)!;
+  const consume = async (kind: string, plannedFor: string, status: 'ENVOYE' | 'APPROUVE' = 'ENVOYE') =>
+    prisma.message.create({
+      data: {
+        organisationId: org.id, invoiceId: invoice.id, stepId: step(kind).id, kind: kind as never, status,
+        subject: 's', body: 'Bonjour,', aiUsed: false, requiresApproval: false, plannedFor,
+      },
+    });
+  return { org, client, invoice, consume };
+}
+
+const messages = () => prisma.message.findMany({ orderBy: { createdAt: 'asc' } });
+
+describe('runReminderTick', () => {
+  beforeEach(async () => {
+    await resetDb();
+    sent = [];
+    failFor = null;
+  });
+
+  it('scénario inactif, rien ne part', async () => {
+    await setup({ activate: false });
+    expect((await tick('2026-09-25')).planned).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('préavis puis envoi', async () => {
+    await setup();
+    const r1 = await tick('2026-09-25');
+    expect(r1.planned).toBe(1);
+    expect((await messages())[0].status).toBe('PLANIFIE');
+    expect(toBoss()).toHaveLength(1);
+    expect(toBoss()[0].subject).toContain('Demain');
+    expect(toBoss()[0].text).toContain('/v/');
+    expect(toClient()).toHaveLength(0);
+
+    const r2 = await tick('2026-09-26');
+    expect(r2.sent).toBe(1);
+    expect(toClient()).toHaveLength(1);
+    expect(toClient()[0].subject).toContain('F-1001');
+    expect(toClient()[0].fromName).toBe('Atelier Vert (via Créancia)');
+    expect(toClient()[0].replyTo).toBe(BOSS_EMAIL);
+    const m = (await messages())[0];
+    expect(m.status).toBe('ENVOYE');
+    expect(m.text).toContain('Montant restant dû');
+    expect(await prisma.proofPiece.count({ where: { type: 'RELANCE', source: 'CREANCIA' } })).toBe(1);
+  });
+
+  it('pas d’envoi sans préavis la veille', async () => {
+    await setup();
+    await tick('2026-09-25');
+    await tick('2026-09-25');
+    expect(toClient()).toHaveLength(0);
+  });
+
+  it('pas d’envoi si le préavis n’a pas pu partir', async () => {
+    await setup();
+    failFor = BOSS_EMAIL;
+    await tick('2026-09-25');
+    failFor = null;
+    await tick('2026-09-26');
+    expect(toClient()).toHaveLength(0);
+    expect((await messages())[0].noticeDate).toBe('2026-09-26');
+    await tick('2026-09-27');
+    expect(toClient()).toHaveLength(1);
+  });
+
+  it("annule l'envoi si un paiement arrive après la planification", async () => {
+    const { invoice } = await setup();
+    await tick('2026-09-25');
+    await addPayment(invoice.id, { date: '2026-09-26', amount: 10000 }, 'MANUEL');
+    const r = await tick('2026-09-26');
+    expect(r.cancelled).toBe(1);
+    const m = (await messages())[0];
+    expect(m.status).toBe('ANNULE');
+    expect(m.cancelReason).toBe('Paiement reçu : relances arrêtées');
+    expect(toClient()).toHaveLength(0);
+  });
+
+  it('facture contestée, pas d’envoi', async () => {
+    const { invoice } = await setup();
+    await tick('2026-09-25');
+    await prisma.invoice.update({ where: { id: invoice.id }, data: { contested: true } });
+    await tick('2026-09-26');
+    expect(toClient()).toHaveLength(0);
+    expect((await messages())[0].status).toBe('ANNULE');
+  });
+
+  it('relances en pause, pas d’envoi', async () => {
+    const { invoice } = await setup();
+    await tick('2026-09-25');
+    await prisma.invoice.update({ where: { id: invoice.id }, data: { remindersPaused: true } });
+    await tick('2026-09-26');
+    expect(toClient()).toHaveLength(0);
+  });
+
+  it('mise en demeure soumise à validation, puis reportée sans réponse', async () => {
+    const { consume } = await setup();
+    await consume('RAPPEL', '2026-09-26');
+    await consume('CONSTAT', '2026-10-02');
+    await consume('RELANCE', '2026-10-09');
+    await consume('RELANCE_FERME', '2026-10-16');
+    const r = await tick('2026-10-30');
+    expect(r.awaitingApproval).toBe(1);
+    const med = (await messages()).find((m) => m.kind === 'MISE_EN_DEMEURE')!;
+    expect(med.status).toBe('A_VALIDER');
+    expect(med.requiresApproval).toBe(true);
+    expect(toBoss()[0].subject).toBe('À valider : mise en demeure pour Dupont BTP (F-1001)');
+    expect(toBoss()[0].text).toContain('Sans réponse de votre part sous 3 jours, ce message ne sera pas envoyé.');
+    await tick('2026-11-01');
+    expect((await prisma.message.findUniqueOrThrow({ where: { id: med.id } })).status).toBe('A_VALIDER');
+    const r2 = await tick('2026-11-02');
+    expect(r2.postponed).toBe(1);
+    expect((await prisma.message.findUniqueOrThrow({ where: { id: med.id } })).status).toBe('REPORTE');
+    expect(toClient()).toHaveLength(0);
+  });
+
+  it('facture au-dessus du seuil soumise à validation', async () => {
+    await setup({ amountTtc: 1230000 });
+    await tick('2026-10-01');
+    const m = (await messages())[0];
+    expect(m.kind).toBe('CONSTAT');
+    expect(m.status).toBe('A_VALIDER');
+  });
+
+  it('message approuvé envoyé sans préavis', async () => {
+    const { consume } = await setup();
+    await consume('CONSTAT', '2026-10-02', 'APPROUVE');
+    expect((await tick('2026-10-02')).sent).toBe(1);
+    expect(toClient()).toHaveLength(1);
+  });
+
+  it("deux ticks simultanés n'envoient qu'une fois", async () => {
+    await setup();
+    await tick('2026-09-25');
+    await Promise.all([tick('2026-09-26'), tick('2026-09-26')]);
+    expect(toClient()).toHaveLength(1);
+  });
+
+  it('client sans e-mail, rien n’est planifié', async () => {
+    await setup({ email: null });
+    expect((await tick('2026-09-25')).planned).toBe(0);
+  });
+
+  it('client non commerçant, pas d’indemnité', async () => {
+    const { consume } = await setup({ commercant: 'NON' });
+    await consume('RAPPEL', '2026-09-26');
+    await consume('CONSTAT', '2026-10-02');
+    await consume('RELANCE', '2026-10-09');
+    await tick('2026-10-15');
+    await tick('2026-10-16');
+    expect(toClient()).toHaveLength(1);
+    expect(toClient()[0].text).not.toContain('D441-5');
+  });
+
+  it('client commerçant : pénalités et indemnité à la relance ferme', async () => {
+    const { consume } = await setup();
+    await consume('RAPPEL', '2026-09-26');
+    await consume('CONSTAT', '2026-10-02');
+    await consume('RELANCE', '2026-10-09');
+    await tick('2026-10-15');
+    await tick('2026-10-16');
+    expect(toClient()[0].text).toContain('D441-5');
+    expect(toClient()[0].text).toContain('L441-10');
+  });
+
+  it('taux manquant : pas de relance avec pénalités', async () => {
+    const { consume } = await setup({ rates: false });
+    await consume('RAPPEL', '2026-09-26');
+    await consume('CONSTAT', '2026-10-02');
+    await consume('RELANCE', '2026-10-09');
+    expect((await tick('2026-10-15')).planned).toBe(0);
+  });
+
+  it("échec du transport : ECHEC, pas de renvoi", async () => {
+    await setup();
+    await tick('2026-09-25');
+    failFor = CLIENT_EMAIL;
+    const r = await tick('2026-09-26');
+    expect(r.failed).toBe(1);
+    const m = (await messages())[0];
+    expect(m.status).toBe('ECHEC');
+    expect(m.error).toContain('boîte inexistante');
+    failFor = null;
+    await tick('2026-09-27');
+    expect(toClient()).toHaveLength(0);
+  });
+
+  it('getReminderStatus signale un client sans e-mail', async () => {
+    const { org, invoice } = await setup({ email: null });
+    const s = await getReminderStatus(org.id, invoice.id, '2026-09-25');
+    expect(s.block).toBe('SANS_EMAIL');
+  });
+
+  it('getReminderStatus annonce la prochaine relance', async () => {
+    const { org, invoice } = await setup();
+    const s = await getReminderStatus(org.id, invoice.id, '2026-09-20');
+    expect(s.block).toBeNull();
+    expect(s.next).toEqual({ kind: 'RAPPEL', plannedFor: '2026-09-26' });
+  });
+});
