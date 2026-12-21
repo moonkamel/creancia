@@ -46,7 +46,7 @@ Le paiement en ligne passe par Stripe Connect, en charges directes sur le compte
 2. Dans le tableau de bord Stripe, créer un webhook **Connect** vers `https://<votre-domaine>/api/stripe/webhook` avec les événements `checkout.session.completed`, `checkout.session.async_payment_succeeded` et `account.updated`, puis renseigner son secret dans `STRIPE_WEBHOOK_SECRET`.
 3. Chaque entreprise connecte son compte depuis **Réglages → Paiement en ligne**.
 
-Le planificateur relit aussi chez Stripe les paiements des 7 derniers jours avant chaque passage. Si cette synchronisation n'a pas réussi depuis plus de 24 heures, aucune relance ne part pour l'entreprise concernée (les messages attendent) et le dirigeant est alerté une fois par jour.
+Le planificateur relit aussi chez Stripe les paiements des 21 derniers jours avant chaque passage (un prélèvement SEPA peut être confirmé tardivement ; pendant son traitement, les relances de la facture sont suspendues). Si cette synchronisation n'a pas réussi depuis plus de 24 heures, aucune relance ne part pour l'entreprise concernée (les messages attendent) et le dirigeant est alerté une fois par jour.
 
 Les tests n'appellent jamais Stripe (fausse passerelle, webhooks signés localement). Un essai réel en mode test Stripe (compte connecté, paiement par carte de test, réception du webhook) reste à faire hors de cet environnement, où api.stripe.com n'est pas joignable.
 
