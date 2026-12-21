@@ -6,7 +6,7 @@ describe('socle', () => {
   });
 
   it("résout l'alias @/", async () => {
-    const mod = await import('@/app/page');
-    expect(typeof mod.default).toBe('function');
+    const mod = await import('@/domain/dates');
+    expect(typeof mod.addDays).toBe('function');
   });
 });

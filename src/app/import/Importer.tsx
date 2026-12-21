@@ -1,0 +1,112 @@
+'use client';
+
+import Link from 'next/link';
+import { useState, useTransition } from 'react';
+import { FIELD_LABELS, REQUIRED_FIELDS, type CsvField } from '@/server/import/fields';
+import { previewCsv, runImport, type Preview } from './actions';
+
+const FIELDS = Object.keys(FIELD_LABELS) as CsvField[];
+
+type Summary = { created: number; updated: number; rejected: number; errors: string[] };
+
+function plural(n: number, one: string, many: string) {
+  return `${n} ${n > 1 ? many : one}`;
+}
+
+export function Importer() {
+  const [text, setText] = useState('');
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [mapping, setMapping] = useState<Partial<Record<CsvField, number>>>({});
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    setSummary(null);
+    const content = await file.text();
+    setText(content);
+    startTransition(async () => {
+      const res = await previewCsv(content);
+      if ('error' in res) return setError(res.error);
+      setPreview(res);
+      setMapping(res.mapping);
+    });
+  }
+
+  function onImport() {
+    startTransition(async () => {
+      const res = await runImport(text, mapping as Record<CsvField, number | undefined>);
+      if ('error' in res) return setError(res.error);
+      setSummary(res);
+    });
+  }
+
+  const missing = REQUIRED_FIELDS.filter((f) => mapping[f] === undefined);
+
+  return (
+    <div className="stack">
+      <label htmlFor="fichier">Fichier CSV</label>
+      <input id="fichier" type="file" accept=".csv,text/csv" onChange={onFile} />
+      {error && <p role="alert" className="error">{error}</p>}
+
+      {preview && !summary && (
+        <>
+          <h2>Correspondance des colonnes</h2>
+          <div className="grid-2">
+            {FIELDS.map((f) => (
+              <label key={f} className="stack-tight">
+                {FIELD_LABELS[f]}
+                {REQUIRED_FIELDS.includes(f) ? ' *' : ''}
+                <select
+                  value={mapping[f] ?? ''}
+                  onChange={(e) =>
+                    setMapping({ ...mapping, [f]: e.target.value === '' ? undefined : Number(e.target.value) })
+                  }
+                >
+                  <option value="">— Aucune —</option>
+                  {preview.headers.map((h, i) => (
+                    <option key={i} value={i}>{h}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+          <h2>Aperçu ({plural(preview.total, 'ligne', 'lignes')})</h2>
+          <div className="table-scroll">
+            <table>
+              <thead><tr>{preview.headers.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+              <tbody>
+                {preview.sample.map((r, i) => (
+                  <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {missing.length > 0 && (
+            <p className="error">Colonnes obligatoires à associer : {missing.map((f) => FIELD_LABELS[f]).join(', ')}.</p>
+          )}
+          <button type="button" onClick={onImport} disabled={pending || missing.length > 0}>
+            Importer
+          </button>
+        </>
+      )}
+
+      {summary && (
+        <div role="status" className="stack">
+          <p>
+            {plural(summary.created, 'facture ajoutée', 'factures ajoutées')},{' '}
+            {plural(summary.updated, 'mise à jour', 'mises à jour')},{' '}
+            {plural(summary.rejected, 'ligne ignorée', 'lignes ignorées')}.
+          </p>
+          {summary.errors.length > 0 && (
+            <ul>{summary.errors.map((e) => <li key={e}>{e}</li>)}</ul>
+          )}
+          <Link href="/">Voir le tableau de bord</Link>
+        </div>
+      )}
+    </div>
+  );
+}

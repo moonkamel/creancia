@@ -11,3 +11,10 @@ input, select, button { font: inherit; padding: 10px 12px; border-radius: 8px; b
 button { background: #1f5eff; color: #fff; border: none; cursor: pointer; font-weight: 600; }
 button:disabled { opacity: .6; cursor: default; }
 fieldset { border: 1px solid #e2e5ea; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+h2 { font-size: 1.15rem; margin: 1em 0 .4em; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.stack-tight { display: flex; flex-direction: column; gap: 4px; }
+.table-scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e2e5ea; white-space: nowrap; }
+a { color: #1f5eff; }
