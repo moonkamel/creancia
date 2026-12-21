@@ -71,3 +71,19 @@ describe('importInvoices', () => {
     expect(await importInvoices(org.id, rows)).toEqual({ created: 0, updated: 3, rejected: 0 });
   });
 });
+
+describe('decodeCsvBytes', () => {
+  it('lit un CSV Excel enregistré en Windows-1252', async () => {
+    const { decodeCsvBytes } = await import('@/server/import/decode');
+    const text = decodeCsvBytes(readFileSync('tests/fixtures/factures-windows-1252.csv'));
+    const csv = parseCsv(text);
+    expect(csv.headers).toEqual(['N° facture', 'Client', 'Date', 'Échéance', 'Montant TTC']);
+    expect(csv.rows[0][1]).toBe('Société Néon');
+    expect(guessMapping(csv.headers).dueDate).toBe(3);
+  });
+
+  it('garde le décodage UTF-8 quand le fichier est en UTF-8', async () => {
+    const { decodeCsvBytes } = await import('@/server/import/decode');
+    expect(parseCsv(decodeCsvBytes(readFileSync('tests/fixtures/factures-excel-fr.csv'))).headers[3]).toBe('Échéance');
+  });
+});

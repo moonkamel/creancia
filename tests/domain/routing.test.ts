@@ -50,6 +50,21 @@ describe('recommendProcedure', () => {
     expect(recommendProcedure({ ...base, asOf: base.dueDate }).procedure).toBe('AUCUNE');
   });
 
+  it("demande de confirmer le statut de l'entreprise elle-même", () => {
+    const r = recommendProcedure({ ...base, creditorCommercant: 'A_CONFIRMER' });
+    expect(r.procedure).toBe('STATUT_ENTREPRISE_A_CONFIRMER');
+    expect(r.reason).toContain('votre entreprise');
+  });
+
+  it("n'a pas besoin du statut de l'entreprise quand le client n'est pas commerçant", () => {
+    expect(recommendProcedure({ ...base, creditorCommercant: 'A_CONFIRMER', debtorCommercant: 'NON', totalDue: 400_000 }).procedure).toBe('L125_1');
+  });
+
+  it('ne choisit pas une procédure liée au montant quand le total dû est inconnu', () => {
+    expect(recommendProcedure({ ...base, debtorCommercant: 'NON', totalDue: null }).procedure).toBe('MONTANT_A_RECALCULER');
+    expect(recommendProcedure({ ...base, totalDue: null }).procedure).toBe('L126');
+  });
+
   it("n'utilise aucun jargon juridique dans les explications", () => {
     const cases: RoutingInput[] = [
       base,
@@ -60,6 +75,8 @@ describe('recommendProcedure', () => {
       { ...base, debtorCommercant: 'NON', totalDue: 500_000 },
       { ...base, debtorCommercant: 'NON', totalDue: 500_001 },
       { ...base, outstanding: 0 },
+      { ...base, creditorCommercant: 'A_CONFIRMER' },
+      { ...base, debtorCommercant: 'NON', totalDue: null },
     ];
     const seen = new Set<Procedure>();
     for (const c of cases) {
@@ -67,6 +84,6 @@ describe('recommendProcedure', () => {
       seen.add(r.procedure);
       expect(r.reason).not.toMatch(/L126|L125|CPCE/);
     }
-    expect(seen.size).toBe(8);
+    expect(seen.size).toBe(10);
   });
 });

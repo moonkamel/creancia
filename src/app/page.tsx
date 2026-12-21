@@ -66,6 +66,7 @@ export default async function Home() {
                 <Money cents={v.outstanding > 0 ? v.outstanding : v.amountTtc} />
                 <span className="muted">{lateLabel(v.outstanding > 0 ? daysBetween(v.dueDate, asOf) : 0)}</span>
                 <span className={`chip stage-${v.stage}`}>{STAGE_LABELS[v.stage]}</span>
+                {v.chargesError && <span className="chip stage-LITIGE" title={v.chargesError}>Taux manquant</span>}
                 <ProofDots dots={v.proof.dots} />
               </div>
             </li>

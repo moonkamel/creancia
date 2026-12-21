@@ -43,6 +43,25 @@ describe('dépôts', () => {
     expect(payments[0]).toMatchObject({ amount: 300_000, source: 'IMPORT' });
   });
 
+  it('ne double pas un paiement saisi à la main quand le fichier réimporté le contient', async () => {
+    const org = await createOrg();
+    const { id } = await upsertInvoice(org.id, { ...invoice, amountTtc: 100_000 }, '2026-10-20');
+    await prisma.payment.create({ data: { invoiceId: id, date: '2026-10-15', amount: 50_000, source: 'MANUEL' } });
+    await upsertInvoice(org.id, { ...invoice, amountTtc: 100_000, alreadyPaid: 50_000 }, '2026-10-20');
+    const payments = await prisma.payment.findMany({ where: { invoiceId: id } });
+    expect(payments.reduce((s, p) => s + p.amount, 0)).toBe(50_000);
+  });
+
+  it("date un paiement importé au plus tard à l'échéance, jamais rétroactivement à l'émission", async () => {
+    const org = await createOrg();
+    const { id } = await upsertInvoice(org.id, { ...invoice, alreadyPaid: 100_000 }, '2026-12-01');
+    const [p] = await prisma.payment.findMany({ where: { invoiceId: id } });
+    expect(p.date).toBe('2026-10-01');
+    const late = await upsertInvoice(org.id, { ...invoice, number: 'F-2', issueDate: '2026-11-01', dueDate: '2026-12-31', alreadyPaid: 100_000 }, '2026-12-01');
+    const [q] = await prisma.payment.findMany({ where: { invoiceId: late.id } });
+    expect(q.date).toBe('2026-12-01');
+  });
+
   it('renvoie les taux de référence triés', async () => {
     await prisma.referenceRate.createMany({
       data: [

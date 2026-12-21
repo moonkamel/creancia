@@ -65,6 +65,17 @@ describe('vue facture', () => {
     expect(v.chargesError).toContain('Taux de référence manquant');
   });
 
+  it("ne classe pas « prête » une petite créance dont le total ne peut pas être calculé", async () => {
+    const { org, aVenir } = await setup();
+    // Entreprise non commerçante (profession libérale) qui facture un client commerçant : le montant décide de la procédure.
+    await prisma.organisation.update({ where: { id: org.id }, data: { commercant: 'NON' } });
+    await prisma.client.updateMany({ where: { name: 'Assoc. Lumen' }, data: { commercant: 'OUI' } });
+    const v = await getInvoiceView(org.id, aVenir.id, '2027-01-05');
+    expect(v.chargesError).not.toBeNull();
+    expect(v.routing.procedure).toBe('MONTANT_A_RECALCULER');
+    expect(v.stage).toBe('EN_RETARD');
+  });
+
   it("refuse l'accès à la facture d'une autre entreprise", async () => {
     const { prete } = await setup();
     const other = await createOrg({ siren: '552100554', name: 'Autre' });

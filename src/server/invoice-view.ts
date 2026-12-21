@@ -22,6 +22,7 @@ export interface InvoiceView {
   clientId: string;
   clientName: string;
   clientCommercant: 'OUI' | 'NON' | 'A_CONFIRMER';
+  organisationCommercant: 'OUI' | 'NON' | 'A_CONFIRMER';
   issueDate: ISODate;
   dueDate: ISODate;
   amountTtc: Cents;
@@ -77,7 +78,7 @@ function buildView(inv: InvoiceRow, rates: RatePeriod[], asOf: ISODate): Invoice
     dueDate: inv.dueDate,
     asOf,
     outstanding,
-    totalDue: charges?.totalDue ?? outstanding,
+    totalDue: charges ? charges.totalDue : null,
     contested: inv.contested,
     creditorCommercant: inv.organisation.commercant,
     debtorCommercant: inv.client.commercant,
@@ -98,6 +99,7 @@ function buildView(inv: InvoiceRow, rates: RatePeriod[], asOf: ISODate): Invoice
     clientId: inv.clientId,
     clientName: inv.client.name,
     clientCommercant: inv.client.commercant,
+    organisationCommercant: inv.organisation.commercant,
     issueDate: inv.issueDate,
     dueDate: inv.dueDate,
     amountTtc: inv.amountTtc,

@@ -10,6 +10,7 @@ import { prisma } from '@/server/db';
 import { getInvoiceView, STAGE_LABELS } from '@/server/invoice-view';
 import { requireOrganisation } from '@/server/session';
 import { confirmClientCommercantAction } from '../../clients/[id]/actions';
+import { confirmOrganisationCommercantAction } from '../../entreprise/actions';
 import { setContestedAction } from './actions';
 import { PaymentForm, ProofForm } from './Forms';
 
@@ -68,6 +69,20 @@ export default async function FacturePage({ params }: { params: Promise<{ id: st
             <div className="row">
               <form action={confirmClientCommercantAction.bind(null, view.clientId, 'OUI')}><button type="submit">Oui</button></form>
               <form action={confirmClientCommercantAction.bind(null, view.clientId, 'NON')}><button type="submit" className="secondary">Non</button></form>
+            </div>
+          </div>
+        )}
+        {view.routing.procedure === 'STATUT_ENTREPRISE_A_CONFIRMER' && (
+          <div className="callout stack">
+            <p>Votre entreprise est-elle commerçante ?</p>
+            <p className="muted">C'est le cas si elle est inscrite au registre du commerce et des sociétés (SARL, SAS, commerçant…).</p>
+            <div className="row">
+              <form action={confirmOrganisationCommercantAction.bind(null, 'OUI')}>
+                <button type="submit">Oui, mon entreprise est commerçante</button>
+              </form>
+              <form action={confirmOrganisationCommercantAction.bind(null, 'NON')}>
+                <button type="submit" className="secondary">Non</button>
+              </form>
             </div>
           </div>
         )}

@@ -1,3 +1,4 @@
+import { todayParis } from '@/domain/dates';
 import type { Cents, ISODate, PaymentEvent } from '@/domain/types';
 import { prisma } from '@/server/db';
 
@@ -12,7 +13,16 @@ export interface InvoiceUpsert {
   alreadyPaid: Cents;
 }
 
-export async function upsertInvoice(orgId: string, data: InvoiceUpsert): Promise<{ id: string; created: boolean }> {
+/**
+ * `alreadyPaid` est le total réglé selon le fichier importé. Seul l'écart avec les paiements
+ * saisis à la main devient un paiement « IMPORT », daté au plus tard de l'échéance : sans date
+ * réelle de règlement, on ne réclame jamais de pénalités sur une somme peut-être payée à temps.
+ */
+export async function upsertInvoice(
+  orgId: string,
+  data: InvoiceUpsert,
+  importDate: ISODate = todayParis(),
+): Promise<{ id: string; created: boolean }> {
   return prisma.$transaction(async (tx) => {
     const client = await tx.client.upsert({
       where: { organisationId_name: { organisationId: orgId, name: data.clientName } },
@@ -36,10 +46,11 @@ export async function upsertInvoice(orgId: string, data: InvoiceUpsert): Promise
       : await tx.invoice.create({ data: { organisationId: orgId, number: data.number, ...fields } });
 
     await tx.payment.deleteMany({ where: { invoiceId: invoice.id, source: 'IMPORT' } });
-    if (data.alreadyPaid > 0) {
-      await tx.payment.create({
-        data: { invoiceId: invoice.id, date: data.issueDate, amount: data.alreadyPaid, source: 'IMPORT' },
-      });
+    const manual = await tx.payment.aggregate({ where: { invoiceId: invoice.id }, _sum: { amount: true } });
+    const gap = data.alreadyPaid - (manual._sum.amount ?? 0);
+    if (gap > 0) {
+      const date = data.dueDate < importDate ? data.dueDate : importDate;
+      await tx.payment.create({ data: { invoiceId: invoice.id, date, amount: gap, source: 'IMPORT' } });
     }
     return { id: invoice.id, created: !existing };
   });

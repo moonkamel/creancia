@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
+import { decodeCsvBytes } from '@/server/import/decode';
 import { FIELD_LABELS, REQUIRED_FIELDS, type CsvField } from '@/server/import/fields';
 import { previewCsv, runImport, type Preview } from './actions';
 
@@ -26,7 +27,7 @@ export function Importer() {
     if (!file) return;
     setError(null);
     setSummary(null);
-    const content = await file.text();
+    const content = decodeCsvBytes(await file.arrayBuffer());
     setText(content);
     startTransition(async () => {
       const res = await previewCsv(content);
@@ -85,6 +86,11 @@ export function Importer() {
               </tbody>
             </table>
           </div>
+          {mapping.dueDate === undefined && (
+            <p className="callout">
+              Aucune colonne d'échéance : l'échéance sera calculée à partir de la date de facture et de votre délai de paiement habituel.
+            </p>
+          )}
           {missing.length > 0 && (
             <p className="error">Colonnes obligatoires à associer : {missing.map((f) => FIELD_LABELS[f]).join(', ')}.</p>
           )}
