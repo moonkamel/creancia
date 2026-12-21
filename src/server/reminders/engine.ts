@@ -65,7 +65,7 @@ function composeFor(s: InvoiceState, m: { kind: StepKind; subject: string; body:
     commercialDebtor: s.client.commercant === 'OUI',
     debtorLink: debtorLink(s.id),
     aiUsed: m.aiUsed,
-    onlinePayment: !!org.stripeAccountId && org.stripeChargesEnabled,
+    onlinePayment: !!process.env.STRIPE_SECRET_KEY && !!org.stripeAccountId && org.stripeChargesEnabled,
     org: { name: org.name, siren: org.siren, address: org.address, iban: org.iban ?? '', bic: org.bic, signature: org.signature },
   });
 }

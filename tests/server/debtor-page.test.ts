@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import DebtorPage from '@/app/d/[token]/page';
 import { proposePlanAction } from '@/app/d/[token]/actions';
@@ -132,5 +132,27 @@ describe('téléchargement de la facture', () => {
     expect((await post(tokenOf(invoice.id))).status).toBe(404);
     expect((await post('nimporte.quoi')).status).toBe(404);
     expect(await prisma.proofPiece.count()).toBe(0);
+  });
+});
+
+describe('espace débiteur : virement et paiement en cours', () => {
+  it("proposition d'échéancier en examen : le RIB reste affiché", async () => {
+    const { invoice } = await setup();
+    await prisma.paymentPlan.create({
+      data: { organisationId: invoice.organisationId, invoiceId: invoice.id, status: 'EN_ATTENTE', total: 90000, paidAtStart: 0 },
+    });
+    const html = await render(tokenOf(invoice.id));
+    expect(html).toContain('FR76 3000 6000 0112 3456 7890 189');
+  });
+
+  it('retour de paiement en ligne : plus de bouton « Payer » en attendant la confirmation', async () => {
+    const { org, invoice } = await setup();
+    await prisma.organisation.update({ where: { id: org.id }, data: { stripeAccountId: 'acct_1', stripeChargesEnabled: true } });
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_rendu');
+    expect(await render(tokenOf(invoice.id))).toContain('Payer maintenant');
+    const html = await render(tokenOf(invoice.id), { paiement: 'merci' });
+    expect(html).not.toContain('Payer maintenant');
+    expect(html).toContain('votre paiement est en cours de traitement');
+    vi.unstubAllEnvs();
   });
 });

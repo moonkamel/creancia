@@ -57,7 +57,10 @@ export default async function DebtorPage({
     );
   }
 
-  const open = v.state === 'A_PAYER' || v.state === 'ECHEANCIER';
+  // Virement possible tant que la facture reste due, y compris pendant l'examen d'une proposition d'échéancier.
+  const open = v.state === 'A_PAYER' || v.state === 'ECHEANCIER' || v.state === 'ECHEANCIER_DEMANDE';
+  // Retour du paiement en ligne : pas de second paiement en attendant la confirmation de Stripe.
+  const canPayOnline = v.onlinePayment && paiement !== 'merci';
   const next = v.state === 'ECHEANCIER' ? v.plan?.installments.find((i) => i.remaining > 0) : undefined;
   return (
     <section className="narrow stack debtor">
@@ -107,13 +110,13 @@ export default async function DebtorPage({
               </li>
             ))}
           </ul>
-          {next && v.onlinePayment && <CheckoutButton token={token} label={`Payer la prochaine mensualité (${formatEuros(next.remaining)})`} />}
+          {next && canPayOnline && <CheckoutButton token={token} label={`Payer la prochaine mensualité (${formatEuros(next.remaining)})`} />}
         </div>
       )}
 
       {open && (
         <>
-          {v.state === 'A_PAYER' && v.onlinePayment && (
+          {v.state === 'A_PAYER' && canPayOnline && (
             <div className="card stack">
               <h2>Payer en ligne</h2>
               <CheckoutButton token={token} label={`Payer maintenant ${formatEuros(v.totalDue)}`} />
@@ -142,7 +145,7 @@ export default async function DebtorPage({
       )}
 
       <p className="muted small">
-        Les messages que vous recevez sont rédigés avec l&apos;aide d&apos;une intelligence artificielle, à partir de modèles validés par {v.orgName}.
+        Les messages que vous recevez peuvent être rédigés avec l&apos;aide d&apos;une intelligence artificielle, à partir de modèles validés par {v.orgName}.
         Cet espace est réservé à la facture {v.invoiceNumber} ; il n&apos;expose aucune autre information.
       </p>
     </section>
