@@ -11,7 +11,9 @@
     "test:e2e": "playwright test --trace off",
     "db:migrate": "prisma migrate dev",
     "db:test:prepare": "bash scripts/db-test.sh && dotenv -e .env.test -- prisma migrate deploy",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "worker": "tsx src/worker.ts",
+    "tick": "tsx scripts/tick.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
@@ -23,6 +25,7 @@
     "next-auth": "^5.0.0-beta.32",
     "papaparse": "^5.7.2",
     "pg": "^8.23.1",
+    "pg-boss": "^12.43.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.7"

@@ -20,6 +20,22 @@ npm run db:seed          # taux de référence : à renseigner dans prisma/seed.
 npm run dev
 ```
 
+## Relances automatiques
+
+Les relances partent d'un planificateur distinct du serveur web, à lancer à côté de `npm start` (ou de `npm run dev`) :
+
+```bash
+npm run worker   # un passage par heure, de 7 h à 19 h, heure de Paris (pg-boss, même base PostgreSQL)
+```
+
+Pour déclencher un passage à la main, par exemple pour vérifier un scénario :
+
+```bash
+npm run tick -- 2026-11-15   # date facultative, aujourd'hui par défaut
+```
+
+En développement, les e-mails sont écrits dans `UPLOAD_DIR/mails` (`MAIL_TRANSPORT="file"`). En production, renseigner `MAIL_TRANSPORT="brevo"`, `BREVO_API_KEY` et `MAIL_FROM`. Sans `ANTHROPIC_API_KEY`, les modèles validés sont envoyés tels quels.
+
 ## Tests
 
 ```bash
