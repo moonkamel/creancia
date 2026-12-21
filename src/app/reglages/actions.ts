@@ -1,7 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { recordAudit } from '@/server/audit';
+import { connectStripe } from '@/server/payments/connect';
+import { getGateway } from '@/server/payments/gateway';
 import { parseFrenchAmount } from '@/server/import/csv';
 import { SettingsError, updateSettings, type Tone } from '@/server/repos/settings';
 import { requireOrganisation } from '@/server/session';
@@ -34,4 +37,13 @@ export async function saveSettingsAction(_: SettingsState, formData: FormData): 
   await recordAudit(organisation.id, user.email, 'REGLAGES_MODIFIES', {});
   revalidatePath('/reglages');
   return { error: null, ok: true };
+}
+
+/** Ouvre (ou reprend) la connexion du compte Stripe de l'entreprise. */
+export async function connectStripeAction(): Promise<void> {
+  const { user, organisation } = await requireOrganisation();
+  const gateway = getGateway();
+  if (!gateway) redirect('/reglages');
+  const url = await connectStripe(organisation.id, user.email, gateway, process.env.AUTH_URL ?? 'http://localhost:3000');
+  redirect(url);
 }

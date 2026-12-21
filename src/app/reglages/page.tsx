@@ -1,10 +1,47 @@
+import { getGateway } from '@/server/payments/gateway';
+import { refreshStripeStatus } from '@/server/payments/connect';
 import { requireOrganisation } from '@/server/session';
+import { connectStripeAction } from './actions';
 import { SettingsForm } from './SettingsForm';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ReglagesPage() {
+async function OnlinePayment({ orgId, accountId, enabled, back }: { orgId: string; accountId: string | null; enabled: boolean; back: boolean }) {
+  const gateway = getGateway();
+  if (!gateway) {
+    return <p className="muted">Le paiement en ligne n&apos;est pas disponible sur ce serveur. Vos clients paient par virement.</p>;
+  }
+  let active = enabled;
+  if (accountId && back) {
+    try {
+      active = await refreshStripeStatus(orgId, gateway);
+    } catch {
+      /* Stripe injoignable : on garde l'état connu */
+    }
+  }
+  if (active) {
+    return (
+      <p>
+        <strong>Actif.</strong> Vos clients peuvent payer par carte ou prélèvement SEPA depuis leur espace. L&apos;argent arrive
+        directement sur votre compte Stripe ; Créancia ne prend aucune commission.
+      </p>
+    );
+  }
+  return (
+    <form action={connectStripeAction} className="stack">
+      <p>
+        {accountId
+          ? 'Vérification en cours chez Stripe. Si Stripe vous demande encore des informations, reprenez la connexion.'
+          : 'Connectez un compte Stripe pour que vos clients puissent payer en ligne. L\u2019argent arrive directement chez vous ; Créancia ne prend aucune commission.'}
+      </p>
+      <button type="submit">{accountId ? 'Reprendre la connexion à Stripe' : 'Connecter Stripe'}</button>
+    </form>
+  );
+}
+
+export default async function ReglagesPage({ searchParams }: { searchParams: Promise<{ stripe?: string }> }) {
   const { organisation: o } = await requireOrganisation();
+  const { stripe } = await searchParams;
   return (
     <section className="stack">
       <h1>Réglages</h1>
@@ -19,6 +56,8 @@ export default async function ReglagesPage() {
           planMaxInstallments: String(o.planMaxInstallments),
         }}
       />
+      <h2>Paiement en ligne</h2>
+      <OnlinePayment orgId={o.id} accountId={o.stripeAccountId} enabled={o.stripeChargesEnabled} back={stripe === 'retour'} />
     </section>
   );
 }
