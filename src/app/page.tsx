@@ -6,6 +6,9 @@ import { ProofDots } from '@/components/ProofDots';
 import { formatDate, lateLabel } from '@/lib/format';
 import { getDashboard, STAGE_LABELS, type InvoiceStage } from '@/server/invoice-view';
 import { requireOrganisation } from '@/server/session';
+import { getReminderDashboard } from '@/server/reminders/status';
+import { STEP_LABELS } from '@/domain/scenario';
+import { MESSAGE_STATUS_LABELS } from '@/domain/reminder-rules';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +18,7 @@ export default async function Home() {
   const { organisation } = await requireOrganisation();
   const asOf = todayParis();
   const d = await getDashboard(organisation.id, asOf);
+  const r = await getReminderDashboard(organisation.id, asOf);
 
   return (
     <section className="stack">
@@ -40,6 +44,28 @@ export default async function Home() {
           <strong>{d.dsoDays === null ? '—' : `${d.dsoDays} jours`}</strong>
         </div>
       </div>
+
+      {!r.active && (
+        <p className="callout" data-testid="relances-inactives">
+          Les relances automatiques ne sont pas activées. <Link href="/relances">Relire les modèles et activer</Link>
+        </p>
+      )}
+      {r.toValidate.length > 0 && (
+        <div className="card stack" data-testid="a-valider">
+          <h2>À valider</h2>
+          <ul className="invoice-list">
+            {r.toValidate.map((m) => (
+              <li key={m.messageId}>
+                <Link href={`/factures/${m.invoiceId}`}>{m.clientName} · {m.number}</Link>{' '}
+                <span className="muted">{STEP_LABELS[m.kind]} · {MESSAGE_STATUS_LABELS[m.status]}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {r.missingEmail > 0 && (
+        <p className="callout">{r.missingEmail} facture{r.missingEmail > 1 ? 's' : ''} en retard sans e-mail client : ouvrez-les pour l&apos;ajouter.</p>
+      )}
 
       <p className="chips">
         {STAGES.map((s) => (

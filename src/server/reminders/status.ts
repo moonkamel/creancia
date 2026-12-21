@@ -32,3 +32,32 @@ export async function getReminderStatus(orgId: string, invoiceId: string, today:
 }
 
 export type MessageRow = Awaited<ReturnType<typeof getReminderStatus>>['messages'][number];
+
+/** Ce que le tableau de bord montre des relances. */
+export async function getReminderDashboard(orgId: string, today: ISODate) {
+  const scenario = await prisma.scenario.findUnique({ where: { organisationId: orgId } });
+  const waiting = await prisma.message.findMany({
+    where: { organisationId: orgId, status: { in: ['A_VALIDER', 'REPORTE'] } },
+    include: { invoice: { include: { client: true } } },
+    orderBy: { createdAt: 'asc' },
+  });
+  const open = await prisma.invoice.findMany({
+    where: { organisationId: orgId, contested: false, dueDate: { lt: today } },
+    include: { payments: true, client: true },
+  });
+  const missingEmail = open.filter(
+    (i) => i.amountTtc > i.payments.reduce((s, p) => s + p.amount, 0) && !i.client.email?.trim(),
+  ).length;
+  return {
+    active: !!scenario?.activatedAt,
+    toValidate: waiting.map((m) => ({
+      messageId: m.id,
+      invoiceId: m.invoiceId,
+      clientName: m.invoice.client.name,
+      number: m.invoice.number,
+      kind: m.kind,
+      status: m.status,
+    })),
+    missingEmail,
+  };
+}

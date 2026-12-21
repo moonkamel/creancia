@@ -2,11 +2,12 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { isValidISODate } from '@/domain/dates';
+import { isValidISODate, todayParis } from '@/domain/dates';
 import type { ProofType } from '@/domain/proof';
 import { prisma } from '@/server/db';
 import { recordAudit } from '@/server/audit';
 import { addPayment } from '@/server/repos/invoices';
+import { approveMessage, refuseMessage, setPaused } from '@/server/reminders/decisions';
 import { requireOrganisation } from '@/server/session';
 import { saveUpload } from '@/server/storage';
 import { parseFrenchAmount } from '@/server/import/csv';
@@ -65,5 +66,27 @@ export async function setContestedAction(invoiceId: string, contested: boolean):
   await prisma.invoice.update({ where: { id: invoice.id }, data: { contested } });
   await recordAudit(organisation.id, user.email, contested ? 'FACTURE_CONTESTEE' : 'CONTESTATION_LEVEE', { invoiceId });
   revalidatePath(`/factures/${invoiceId}`);
+  revalidatePath('/');
+}
+
+export async function setPausedAction(invoiceId: string, paused: boolean): Promise<void> {
+  const { user, organisation } = await ownInvoice(invoiceId);
+  await setPaused(organisation.id, invoiceId, paused, user.email);
+  revalidatePath(`/factures/${invoiceId}`);
+  revalidatePath('/');
+}
+
+async function ownMessage(messageId: string) {
+  const ctx = await requireOrganisation();
+  const message = await prisma.message.findFirst({ where: { id: messageId, organisationId: ctx.organisation.id } });
+  if (!message) throw new Error('Message introuvable');
+  return { ...ctx, message };
+}
+
+export async function decideMessageAction(messageId: string, decision: 'approve' | 'refuse'): Promise<void> {
+  const { user, message } = await ownMessage(messageId);
+  if (decision === 'approve') await approveMessage(messageId, user.email, todayParis());
+  else await refuseMessage(messageId, user.email);
+  revalidatePath(`/factures/${message.invoiceId}`);
   revalidatePath('/');
 }

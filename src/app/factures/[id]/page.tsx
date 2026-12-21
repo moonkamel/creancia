@@ -13,6 +13,8 @@ import { confirmClientCommercantAction } from '../../clients/[id]/actions';
 import { confirmOrganisationCommercantAction } from '../../entreprise/actions';
 import { setContestedAction } from './actions';
 import { PaymentForm, ProofForm } from './Forms';
+import { Reminders } from './Reminders';
+import { getReminderStatus } from '@/server/reminders/status';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +34,8 @@ export default async function FacturePage({ params }: { params: Promise<{ id: st
   const pieces = await prisma.proofPiece.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } });
   const present = new Set(pieces.map((p) => p.type));
   const legalNote = PROCEDURE_LEGAL_NOTES[view.routing.procedure];
+  const reminders = await getReminderStatus(organisation.id, id, asOf);
+  const invoiceRow = await prisma.invoice.findUniqueOrThrow({ where: { id }, select: { remindersPaused: true } });
 
   return (
     <section className="stack">
@@ -99,6 +103,14 @@ export default async function FacturePage({ params }: { params: Promise<{ id: st
           Préparer le dossier pour le commissaire de justice (bientôt disponible)
         </button>
       </div>
+
+      <Reminders
+        status={reminders}
+        invoiceId={view.id}
+        clientId={view.clientId}
+        paused={invoiceRow.remindersPaused}
+        open={view.outstanding > 0 && !view.contested}
+      />
 
       <div className="card stack">
         <h2>Dossier de preuve <ProofDots dots={view.proof.dots} /></h2>
