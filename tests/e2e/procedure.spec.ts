@@ -40,7 +40,7 @@ test('dossier pour le commissaire de justice : préparation, envoi, lien du comm
   await activation.getByRole('button', { name: 'Activer les relances automatiques' }).click();
   await expect(activation.getByRole('button', { name: /Désactiver/ })).toBeVisible();
   await page.goto('/reglages');
-  await page.getByLabel('Votre commissaire de justice').selectOption({ label: 'Maître Test — Étude Exemple' });
+  await page.getByLabel('Votre commissaire de justice').selectOption('bailiff_e2e');
   await page.getByRole('button', { name: 'Enregistrer' }).last().click();
   await expect(page).toHaveURL(/commissaire=ok/);
 

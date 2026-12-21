@@ -372,7 +372,12 @@ export async function runReminderTick(opts: TickOptions): Promise<TickReport> {
   const gateway = opts.gateway === undefined ? getGateway() : opts.gateway;
   if (gateway) await syncStripe(gateway, now, transport);
   if (opts.fetchImpl || process.env.CREANCIA_BODACC !== 'off') {
-    report.bodacc = await checkCollectiveProcedures(today, now, { fetchImpl: opts.fetchImpl, transport });
+    try {
+      report.bodacc = await checkCollectiveProcedures(today, now, { fetchImpl: opts.fetchImpl, transport });
+    } catch (e) {
+      // Le contrôle BODACC ne doit jamais empêcher les envois du jour.
+      console.error('Contrôle BODACC interrompu :', (e as Error).message);
+    }
   }
   await sendDue(today, now, transport, rates, report);
   await postponeStale(today, report);

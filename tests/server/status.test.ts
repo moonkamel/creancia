@@ -42,7 +42,7 @@ describe('prescriptionSoon', () => {
     const paid = await inv('P-3', '2022-02-01');
     await prisma.payment.create({ data: { invoiceId: paid.id, date: '2022-03-01', amount: 90000, source: 'MANUEL' } });
     const inProcedure = await inv('P-4', '2022-02-01');
-    const bailiff = await prisma.bailiff.upsert({ where: { email: 'prescription@exemple.test' }, update: {}, create: { name: 'Maître Test', office: 'Étude Exemple', email: 'prescription@exemple.test' } });
+    const bailiff = await prisma.bailiff.upsert({ where: { email: 'prescription@exemple.test' }, update: {}, create: { name: 'Maître Prescription', office: 'Étude Vitest', email: 'prescription@exemple.test' } });
     await prisma.procedure.create({
       data: { organisationId: org.id, invoiceId: inProcedure.id, type: 'L126', bailiffId: bailiff.id, status: 'ENVOYEE', archivePath: 'a', summaryPath: 's', sentAt: new Date(), sentBy: 'x' },
     });

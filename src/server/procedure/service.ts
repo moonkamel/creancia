@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { formatEuros } from '@/domain/compose';
 import { todayParis } from '@/domain/dates';
@@ -84,29 +85,39 @@ export async function sendDossier(
     const { zip, summaryPdf } = await buildDossier(orgId, invoiceId, opts.today, { name: bailiff.name, office: bailiff.office });
     const dir = path.join(process.env.UPLOAD_DIR ?? './uploads', orgId, 'dossiers');
     await mkdir(dir, { recursive: true });
-    const procedure = await prisma.procedure.create({
-      data: {
-        organisationId: orgId,
-        invoiceId,
-        type: view.routing.procedure,
-        bailiffId: bailiff.id,
-        status: 'ENVOYEE',
-        archivePath: '',
-        summaryPath: '',
-        sentAt: opts.now,
-        sentBy: actor,
-        events: { create: { status: 'ENVOYEE', date: opts.today, createdBy: actor } },
-      },
-    });
-    const archivePath = path.join(dir, `${procedure.id}.zip`);
-    const summaryPath = path.join(dir, `${procedure.id}.pdf`);
-    await writeFile(archivePath, zip);
-    await writeFile(summaryPath, summaryPdf);
-    await prisma.procedure.update({ where: { id: procedure.id }, data: { archivePath, summaryPath } });
-    await prisma.message.updateMany({
-      where: { invoiceId, status: { in: [...IN_FLIGHT] } },
-      data: { status: 'ANNULE', cancelReason: BLOCK_LABELS.PROCEDURE_EN_COURS },
-    });
+    // Fichiers d'abord, sous un identifiant choisi ici : un échec d'écriture ne laisse aucune procédure en base.
+    const procedureId = `proc_${randomUUID()}`;
+    const archivePath = path.join(dir, `${procedureId}.zip`);
+    const summaryPath = path.join(dir, `${procedureId}.pdf`);
+    try {
+      await writeFile(archivePath, zip);
+      await writeFile(summaryPath, summaryPdf);
+      await prisma.$transaction([
+        prisma.procedure.create({
+          data: {
+            id: procedureId,
+            organisationId: orgId,
+            invoiceId,
+            type: view.routing.procedure,
+            bailiffId: bailiff.id,
+            status: 'ENVOYEE',
+            archivePath,
+            summaryPath,
+            sentAt: opts.now,
+            sentBy: actor,
+            events: { create: { status: 'ENVOYEE', date: opts.today, createdBy: actor } },
+          },
+        }),
+        prisma.message.updateMany({
+          where: { invoiceId, status: { in: [...IN_FLIGHT] } },
+          data: { status: 'ANNULE', cancelReason: BLOCK_LABELS.PROCEDURE_EN_COURS },
+        }),
+      ]);
+    } catch (e) {
+      await Promise.all([rm(archivePath, { force: true }), rm(summaryPath, { force: true })]);
+      throw e;
+    }
+    const procedure = { id: procedureId };
     await recordAudit(orgId, actor, 'dossier.envoye', { invoiceId, procedureId: procedure.id, procedure: view.routing.procedure, bailiffId: bailiff.id });
     return { ok: true, procedureId: procedure.id };
   });

@@ -24,7 +24,7 @@ export async function fetchBodaccNotices(siren: string, fetchImpl: typeof fetch 
   if (!/^\d{9}$/.test(siren)) return [];
   const where = encodeURIComponent(`registre="${siren}" and familleavis="collective"`);
   const url = `${BODACC_RECORDS}?where=${where}&order_by=${encodeURIComponent('dateparution desc')}&limit=100`;
-  const res = await fetchImpl(url, { headers: { accept: 'application/json' } });
+  const res = await fetchImpl(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`BODACC injoignable (HTTP ${res.status})`);
   const page = Page.parse(await res.json());
   const notices: BodaccNotice[] = [];
@@ -104,9 +104,14 @@ export async function checkCollectiveProcedures(
       await recordAudit(client.organisationId, 'creancia', 'bodacc.procedure_detectee', { clientId: client.id, publication: opening });
       const boss = await prisma.user.findFirst({ where: { organisationId: client.organisationId }, orderBy: { email: 'asc' } });
       if (boss) {
-        await sendCollectiveProcedureAlert(deps.transport ?? getTransport(), boss.email, {
-          clientName: client.name, clientId: client.id, publishedOn: opening, deadline: addMonths(opening, 2),
-        });
+        try {
+          await sendCollectiveProcedureAlert(deps.transport ?? getTransport(), boss.email, {
+            clientName: client.name, clientId: client.id, publishedOn: opening, deadline: addMonths(opening, 2),
+          });
+        } catch (e) {
+          // La détection est enregistrée (relances arrêtées, fiche à jour) : un échec d'e-mail ne bloque pas le passage.
+          await recordAudit(client.organisationId, 'creancia', 'bodacc.alerte_echec', { clientId: client.id, erreur: (e as Error).message });
+        }
       }
     } else {
       await prisma.client.update({ where: { id: client.id }, data: { bodaccCheckedAt: now } });

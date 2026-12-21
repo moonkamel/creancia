@@ -83,6 +83,25 @@ describe('BODACC', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("échec de l'alerte au dirigeant : le contrôle continue et l'échec est journalisé", async () => {
+    const { client } = await setup();
+    const broken: MailTransport = { async send() { throw new Error('transport en panne'); } };
+    const r = await checkCollectiveProcedures('2026-11-15', NOW, { fetchImpl: fakeFetch(fixture('bodacc-ouverture-rj.json')), transport: broken });
+    expect(r).toEqual({ checked: 1, detected: 1, failed: 0 });
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).collectiveProcedurePublishedAt).toBe('2026-10-02');
+    expect(await prisma.auditEvent.count({ where: { action: 'bodacc.alerte_echec' } })).toBe(1);
+  });
+
+  it("chaque requête au BODACC est bornée dans le temps", async () => {
+    let signal: AbortSignal | null | undefined;
+    const spy = (async (_url: string | URL | Request, init?: RequestInit) => {
+      signal = init?.signal;
+      return new Response(fixture('bodacc-vide.json'), { status: 200 });
+    }) as typeof fetch;
+    await fetchBodaccNotices('552100554', spy);
+    expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
   it('erreur réseau : rien ne change, client retenté', async () => {
     const { client, message } = await setup();
     const r = await checkCollectiveProcedures('2026-11-15', NOW, { fetchImpl: failingFetch, transport });
