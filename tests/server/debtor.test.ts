@@ -231,3 +231,35 @@ describe('espace débiteur (serveur)', () => {
   });
 });
 
+
+describe('échéancier et pénalités déjà réclamées', () => {
+  beforeEach(async () => {
+    await resetDb();
+    sent = [];
+    checkouts = [];
+  });
+
+  it("pénalités réclamées hors échéancier : montant conservé et dirigeant averti", async () => {
+    const { org, invoice } = await setup();
+    await prisma.referenceRate.createMany({ data: [{ start: '2026-07-01', bceRefiPct: 2.4, legalRateProPct: 3 }] });
+    const step = await prisma.scenarioStep.findFirstOrThrow({ where: { scenario: { organisationId: org.id }, kind: 'RELANCE_FERME' } });
+    await prisma.message.create({
+      data: {
+        organisationId: org.id, invoiceId: invoice.id, stepId: step.id, kind: 'RELANCE_FERME', status: 'ENVOYE',
+        subject: 's', body: 'b', aiUsed: false, requiresApproval: false, plannedFor: '2026-10-16', sentAt: new Date('2026-10-16T08:00:00Z'),
+      },
+    });
+    expect((await proposePlan(invoice.id, { count: 3, firstDate: '2026-11-20' }, TODAY, transport)).ok).toBe(true);
+    const plan = await prisma.paymentPlan.findFirstOrThrow();
+    expect(plan.total).toBe(90000);
+    expect(plan.chargesLeftOut).toBeGreaterThan(4000);
+    expect(toBoss()[0].text).toContain("ne font pas partie de l'échéancier");
+  });
+
+  it('sans relance ferme : rien à signaler', async () => {
+    const { invoice } = await setup();
+    await proposePlan(invoice.id, { count: 3, firstDate: '2026-11-20' }, TODAY, transport);
+    expect((await prisma.paymentPlan.findFirstOrThrow()).chargesLeftOut).toBe(0);
+    expect(toBoss()[0].text).not.toContain("ne font pas partie");
+  });
+});

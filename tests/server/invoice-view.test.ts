@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/server/db';
 import { upsertInvoice } from '@/server/repos/invoices';
-import { getDashboard, getInvoiceView } from '@/server/invoice-view';
+import { findInvoiceView, getDashboard, getInvoiceView } from '@/server/invoice-view';
 import { createOrg, resetDb } from '../helpers/db';
 
 const AS_OF = '2026-11-15';
@@ -134,5 +134,15 @@ describe('facture chez le commissaire de justice', () => {
     const { org, prete } = await withProcedure('ABANDONNEE');
     expect((await getInvoiceView(org.id, prete.id, AS_OF)).stage).toBe('PRETE');
     expect((await getDashboard(org.id, AS_OF)).counts.EN_PROCEDURE).toBe(0);
+  });
+});
+
+describe('findInvoiceView', () => {
+  beforeEach(async () => {
+    await resetDb();
+  });
+  it("facture introuvable : null (et non une exception)", async () => {
+    const org = await createOrg({ siren: '732829320' });
+    expect(await findInvoiceView(org.id, 'inexistante', '2026-11-15')).toBeNull();
   });
 });

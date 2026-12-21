@@ -21,6 +21,8 @@ export default async function RelancesPage() {
       charges: sampleCharges,
       commercialDebtor: true,
       debtorLink: `${(process.env.AUTH_URL ?? 'http://localhost:3000').replace(/\/$/, '')}/d/…`,
+      aiUsed: true,
+      onlinePayment: !!org.stripeAccountId && org.stripeChargesEnabled,
       org: { name: org.name, siren: org.siren, address: org.address, iban: org.iban ?? 'FR76XXXXXXXXXXXXXXXXXXXXXXX', bic: org.bic, signature: org.signature },
     });
     return {

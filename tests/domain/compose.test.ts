@@ -10,11 +10,24 @@ const base: ComposeInput = {
   charges: null,
   commercialDebtor: true,
   debtorLink: null,
+  aiUsed: true,
+  onlinePayment: true,
   org: { name: 'Atelier Vert', siren: '732829320', address: '1 rue des Lilas, 75011 Paris', iban: 'FR7630006000011234567890189', bic: null, signature: 'Marie Martin' },
 };
 const charges = { daysLate: 19, outstanding: 480000, penalties: 12345, indemnity: 4000, totalDue: 496345 };
 
 describe('composeMessage', () => {
+  it("sans IA : pas de mention d'intelligence artificielle", () => {
+    expect(composeMessage({ ...base, aiUsed: false }).text).not.toContain('intelligence artificielle');
+  });
+
+  it('sans paiement en ligne : le lien ne promet pas de payer en ligne', () => {
+    const link = 'https://creancia.fr/d/abc.def';
+    const { text } = composeMessage({ ...base, debtorLink: link, onlinePayment: false });
+    expect(text).toContain(`Pour proposer un échéancier ou nous signaler un problème : ${link}`);
+    expect(text).not.toContain('payer en ligne');
+  });
+
   it("lien vers l'espace débiteur après le virement, cliquable en HTML", () => {
     const link = 'https://creancia.fr/d/abc.def';
     const { text, html } = composeMessage({ ...base, debtorLink: link });

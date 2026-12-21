@@ -53,7 +53,7 @@ const hasCharges = (c: LateCharges | null) => !!c && (c.penalties > 0 || c.indem
 /** Jours laissés au dirigeant pour valider un message avant de le reporter. */
 export const APPROVAL_DAYS = 3;
 
-function composeFor(s: InvoiceState, m: { kind: StepKind; subject: string; body: string }, today: ISODate, rates: RatePeriod[]) {
+function composeFor(s: InvoiceState, m: { kind: StepKind; subject: string; body: string; aiUsed: boolean }, today: ISODate, rates: RatePeriod[]) {
   const org = s.organisation;
   return composeMessage({
     kind: m.kind,
@@ -64,6 +64,8 @@ function composeFor(s: InvoiceState, m: { kind: StepKind; subject: string; body:
     charges: chargesFor(s, m.kind, today, rates),
     commercialDebtor: s.client.commercant === 'OUI',
     debtorLink: debtorLink(s.id),
+    aiUsed: m.aiUsed,
+    onlinePayment: !!org.stripeAccountId && org.stripeChargesEnabled,
     org: { name: org.name, siren: org.siren, address: org.address, iban: org.iban ?? '', bic: org.bic, signature: org.signature },
   });
 }
@@ -146,7 +148,7 @@ async function failInterrupted(now: Date, report: TickReport) {
 }
 
 async function sendOne(
-  msg: { id: string; invoiceId: string; organisationId: string; status: MessageStatus; kind: StepKind; subject: string; body: string; attempts: number },
+  msg: { id: string; invoiceId: string; organisationId: string; status: MessageStatus; kind: StepKind; subject: string; body: string; attempts: number; aiUsed: boolean },
   today: ISODate, now: Date, transport: MailTransport, rates: RatePeriod[], report: TickReport,
 ) {
   const s = await loadInvoiceState(msg.invoiceId);
@@ -214,7 +216,9 @@ async function saveAsProof(
   const dir = path.join(process.env.UPLOAD_DIR ?? './uploads', s.organisationId);
   await mkdir(dir, { recursive: true });
   const filePath = path.join(dir, `relance-${messageId}.txt`);
-  await writeFile(filePath, `À : ${to}\nObjet : ${c.subject}\nEnvoyé le : ${now.toISOString()}\n\n${c.text}\n`);
+  // La copie peut être transmise à un tiers (commissaire de justice) : le lien personnel du client y est masqué.
+  const text = c.text.replace(/\/d\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '/d/[lien personnel du client]');
+  await writeFile(filePath, `À : ${to}\nObjet : ${c.subject}\nEnvoyé le : ${now.toISOString()}\n\n${text}\n`);
   await prisma.proofPiece.create({
     data: {
       invoiceId: s.id,
@@ -286,7 +290,7 @@ async function planOrganisation(orgId: string, today: ISODate, now: Date, transp
       draft,
     );
     const needsApproval = requiresApproval(step.kind, s.amountTtc, org.approvalThresholdCents);
-    const composed = composeFor(s, { kind: step.kind, subject, body: written.body }, today, rates);
+    const composed = composeFor(s, { kind: step.kind, subject, body: written.body, aiUsed: written.aiUsed }, today, rates);
     let created;
     try {
       created = await prisma.message.create({

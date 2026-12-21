@@ -50,7 +50,7 @@ export function allocate(installments: { id: string; rank: number; dueDate: stri
 }
 
 /** Pénalités affichées au débiteur : seulement celles déjà réclamées par une relance ferme ou une mise en demeure. */
-async function claimedCharges(s: InvoiceState, today: ISODate): Promise<LateCharges | null> {
+export async function claimedCharges(s: InvoiceState, today: ISODate): Promise<LateCharges | null> {
   const claimed = s.messages.some((m) => m.status === 'ENVOYE' && (m.kind === 'RELANCE_FERME' || m.kind === 'MISE_EN_DEMEURE'));
   if (!claimed) return null;
   try {

@@ -306,6 +306,8 @@ model PaymentPlan {
   invoice        Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   status         PlanStatus
   total          Int
+  /// Pénalités et indemnité déjà réclamées, laissées hors de l'échéancier (centimes).
+  chargesLeftOut Int           @default(0)
   paidAtStart    Int
   proposedAt     DateTime      @default(now())
   decidedAt      DateTime?

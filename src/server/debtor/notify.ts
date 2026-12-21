@@ -24,6 +24,8 @@ export interface PlanMailInput {
   installments: { dueDate: ISODate; amount: Cents }[];
   iban: string | null;
   bic: string | null;
+  /** Pénalités et indemnité déjà réclamées, hors échéancier (dirigeant seulement). */
+  chargesLeftOut?: Cents;
 }
 
 const scheduleLines = (p: PlanMailInput) => p.installments.map((i, n) => `- ${n + 1}. le ${frDate(i.dueDate)} : ${formatEuros(i.amount)}`).join('\n');
@@ -36,6 +38,9 @@ export async function notifyBossPlan(transport: MailTransport, to: string, p: Pl
       ? `${p.clientName} a choisi de régler la facture ${p.invoiceNumber} en ${p.installments.length} fois, dans les limites que vous avez fixées. L'échéancier est accepté et les relances sont arrêtées.`
       : `${p.clientName} propose de régler la facture ${p.invoiceNumber} en ${p.installments.length} fois, au-delà des limites que vous avez fixées. Les relances sont suspendues en attendant votre décision.`,
     scheduleLines(p),
+    ...(p.chargesLeftOut
+      ? [`Les pénalités de retard et l'indemnité déjà réclamées (${formatEuros(p.chargesLeftOut)}) ne font pas partie de l'échéancier : vous pourrez les demander à part.`]
+      : []),
     `${accepted ? 'Voir la facture' : 'Accepter ou refuser'} : ${appUrl(`/factures/${p.invoiceId}`)}`,
     SIGN_OFF,
   ]);

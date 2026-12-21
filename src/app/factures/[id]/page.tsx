@@ -7,7 +7,7 @@ import { Money } from '@/components/Money';
 import { ProofDots } from '@/components/ProofDots';
 import { formatDate } from '@/lib/format';
 import { prisma } from '@/server/db';
-import { getInvoiceView, STAGE_LABELS } from '@/server/invoice-view';
+import { findInvoiceView, STAGE_LABELS } from '@/server/invoice-view';
 import { requireOrganisation } from '@/server/session';
 import { confirmClientCommercantAction } from '../../clients/[id]/actions';
 import { confirmOrganisationCommercantAction } from '../../entreprise/actions';
@@ -41,7 +41,7 @@ export default async function FacturePage({
   const { echeancier: planError, procedure: procedureError, dossier, renvoi } = await searchParams;
   const { organisation } = await requireOrganisation();
   const asOf = todayParis();
-  const view = await getInvoiceView(organisation.id, id, asOf).catch(() => null);
+  const view = await findInvoiceView(organisation.id, id, asOf);
   if (!view) notFound();
   const pieces = await prisma.proofPiece.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } });
   const present = new Set(pieces.map((p) => p.type));
@@ -154,7 +154,7 @@ export default async function FacturePage({
         <DisputeCard d={{ id: dispute.id, reason: dispute.reason, comment: dispute.comment, createdAt: dispute.createdAt, pieces: dispute.pieces.map((p) => p.originalName) }} />
       )}
       {plan && (
-        <PlanCard error={planError?.slice(0, 200) ?? null} p={{ id: plan.id, status: plan.status, proposedAt: plan.proposedAt, installments: allocate(plan.installments, plan.status === 'ACCEPTE' || plan.status === 'TERMINE' ? paidSincePlan : 0) }} />
+        <PlanCard today={asOf} error={planError?.slice(0, 200) ?? null} p={{ id: plan.id, status: plan.status, proposedAt: plan.proposedAt, chargesLeftOut: plan.chargesLeftOut, installments: allocate(plan.installments, plan.status === 'ACCEPTE' || plan.status === 'TERMINE' ? paidSincePlan : 0) }} />
       )}
 
       <Reminders

@@ -12,7 +12,7 @@ import type { PaymentGateway } from '@/server/payments/gateway';
 import { bossEmail, loadInvoiceState, outstandingOf, totalPaid, type InvoiceState } from '@/server/reminders/state';
 import { MAX_UPLOAD_BYTES, saveUpload } from '@/server/storage';
 import { DISPUTE_LABELS, notifyBossDispute, notifyBossDisputeDuringProcedure, notifyBossPlan, notifyDebtorPlan, type DisputeReasonCode } from './notify';
-import { getDebtorView } from './view';
+import { claimedCharges, getDebtorView } from './view';
 
 export type DebtorResult = { ok: true; message: string } | { ok: false; error: string };
 
@@ -61,6 +61,9 @@ export async function proposePlan(
   const verdict = evaluateProposal({ count: p.count, firstDate: p.firstDate, today, maxAuto: s.organisation.planMaxInstallments });
   if (!verdict.ok) return verdict;
   const schedule = buildSchedule(outstanding, p.count, p.firstDate);
+  // L'échéancier porte sur le montant de la facture : les pénalités déjà réclamées restent à part, et le dirigeant le sait.
+  const claimed = await claimedCharges(s, today);
+  const chargesLeftOut = claimed ? claimed.totalDue - claimed.outstanding : 0;
   const created = await withInvoiceLock(invoiceId, async () => {
     if (await activePlan(invoiceId)) return null;
     // Après un échéancier non respecté, toute nouvelle proposition passe par l'entreprise.
@@ -73,6 +76,7 @@ export async function proposePlan(
         status: auto ? 'ACCEPTE' : 'EN_ATTENTE',
         total: outstanding,
         paidAtStart: totalPaid(s),
+        chargesLeftOut,
         ...(auto ? { decidedAt: new Date(), decidedBy: 'automatique' } : {}),
         installments: { create: schedule },
       },
@@ -86,7 +90,7 @@ export async function proposePlan(
 
   const mail = {
     orgName: s.organisation.name, clientName: s.client.name, invoiceId, invoiceNumber: s.number,
-    installments: schedule, iban: s.organisation.iban, bic: s.organisation.bic,
+    installments: schedule, iban: s.organisation.iban, bic: s.organisation.bic, chargesLeftOut,
   };
   const boss = bossEmail(s);
   if (boss) await safely(s.organisationId, 'echeancier.dirigeant', () => notifyBossPlan(transport, boss, mail, accepted));

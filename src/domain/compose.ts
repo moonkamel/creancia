@@ -13,6 +13,10 @@ export interface ComposeInput {
   commercialDebtor: boolean;
   /** Lien signé vers l'espace débiteur, écrit par le code (l'IA ne le voit jamais). */
   debtorLink: string | null;
+  /** Corps rédigé par l'IA (sinon : modèle validé tel quel, sans mention IA). */
+  aiUsed: boolean;
+  /** L'entreprise accepte le paiement en ligne (Stripe connecté). */
+  onlinePayment: boolean;
   org: { name: string; siren: string; address: string; iban: string; bic: string | null; signature: string };
 }
 
@@ -64,7 +68,10 @@ export function composeMessage(c: ComposeInput): { subject: string; text: string
     facts.push(`Total dû : ${formatEuros(c.charges.totalDue)}`);
   }
   facts.push(`Règlement par virement : IBAN ${groupIban(org.iban)}${org.bic ? `, BIC ${org.bic}` : ''} — référence ${inv.number}`);
-  if (c.debtorLink) facts.push(`Pour payer en ligne, proposer un échéancier ou nous signaler un problème : ${c.debtorLink}`);
+  if (c.debtorLink) {
+    const offer = c.onlinePayment ? 'Pour payer en ligne, proposer un échéancier ou nous signaler un problème' : 'Pour proposer un échéancier ou nous signaler un problème';
+    facts.push(`${offer} : ${c.debtorLink}`);
+  }
 
   const closing =
     c.kind === 'MISE_EN_DEMEURE'
@@ -78,7 +85,7 @@ export function composeMessage(c: ComposeInput): { subject: string; text: string
   ].join('\n');
   const aiNotice = `Ce message a été rédigé avec l'aide d'une intelligence artificielle, à partir de modèles validés par ${org.name}.`;
 
-  const text = [c.body.trim(), facts.join('\n'), closing, signature, aiNotice].join('\n\n');
+  const text = [c.body.trim(), facts.join('\n'), closing, signature, ...(c.aiUsed ? [aiNotice] : [])].join('\n\n');
   let body = textToHtml(text);
   if (c.debtorLink) {
     const escaped = textToHtml(c.debtorLink);

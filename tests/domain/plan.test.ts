@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSchedule, evaluateProposal, planProgress } from '@/domain/plan';
+import { buildSchedule, evaluateProposal, installmentStatus, planProgress } from '@/domain/plan';
 
 describe('buildSchedule', () => {
   it('mensualités égales, la dernière absorbe l’arrondi, fin de mois respectée', () => {
@@ -49,5 +49,15 @@ describe('planProgress', () => {
   it('seule la première mensualité payée : rompu après la seconde + 5 jours', () => {
     expect(planProgress({ installments, paidSinceStart: 50000, today: '2027-03-06' })).toBe('EN_COURS');
     expect(planProgress({ installments, paidSinceStart: 50000, today: '2027-03-07' })).toBe('ROMPU');
+  });
+});
+
+describe('installmentStatus', () => {
+  it('payée, en retard, à venir ; mensualité n° avant acceptation', () => {
+    expect(installmentStatus('ACCEPTE', { rank: 1, dueDate: '2026-11-01', remaining: 0 }, '2026-11-15')).toEqual({ label: 'Payée', tone: 'ok' });
+    expect(installmentStatus('ACCEPTE', { rank: 2, dueDate: '2026-11-10', remaining: 30000 }, '2026-11-15')).toEqual({ label: 'En retard', tone: 'late' });
+    expect(installmentStatus('ACCEPTE', { rank: 3, dueDate: '2026-12-10', remaining: 30000 }, '2026-11-15')).toEqual({ label: 'À venir', tone: 'neutral' });
+    expect(installmentStatus('ACCEPTE', { rank: 3, dueDate: '2026-11-15', remaining: 30000 }, '2026-11-15')).toEqual({ label: 'À venir', tone: 'neutral' });
+    expect(installmentStatus('EN_ATTENTE', { rank: 2, dueDate: '2026-11-10', remaining: 30000 }, '2026-11-15')).toEqual({ label: 'Mensualité 2', tone: 'neutral' });
   });
 });

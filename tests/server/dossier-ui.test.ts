@@ -51,3 +51,25 @@ describe("règles de l'écran du dossier", () => {
     );
   });
 });
+
+vi.mock('@/app/factures/[id]/actions', () => ({ decidePlanAction: async () => {}, resolveDisputeAction: async () => {} }));
+
+describe("bloc échéancier de la fiche", () => {
+  it('mensualité dépassée « En retard » et pénalités hors échéancier signalées', async () => {
+    const { PlanCard } = await import('@/app/factures/[id]/DebtorBlocks');
+    const html = renderToStaticMarkup(PlanCard({
+      today: '2026-11-15', error: null,
+      p: {
+        id: 'pl', status: 'ACCEPTE', proposedAt: new Date('2026-10-20T09:00:00Z'), chargesLeftOut: 5200,
+        installments: [
+          { id: 'i1', rank: 1, dueDate: '2026-11-01', amount: 30000, remaining: 0 },
+          { id: 'i2', rank: 2, dueDate: '2026-11-10', amount: 30000, remaining: 30000 },
+          { id: 'i3', rank: 3, dueDate: '2026-12-10', amount: 30000, remaining: 30000 },
+        ],
+      },
+    }));
+    expect(html).toContain('En retard');
+    expect(html).toContain('À venir');
+    expect(html).toContain('ne font pas partie de l&#x27;échéancier');
+  });
+});

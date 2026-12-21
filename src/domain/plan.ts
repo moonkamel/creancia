@@ -48,3 +48,14 @@ export function planProgress(p: { installments: { dueDate: ISODate; amount: Cent
     .reduce((s, i) => s + i.amount, 0);
   return overdue > p.paidSinceStart ? 'ROMPU' : 'EN_COURS';
 }
+
+export type InstallmentTone = 'ok' | 'late' | 'neutral';
+
+/** Libellé d'une mensualité sur la fiche du dirigeant. */
+export function installmentStatus(
+  planStatus: string, i: { rank: number; dueDate: ISODate; remaining: Cents }, today: ISODate,
+): { label: string; tone: InstallmentTone } {
+  if (planStatus !== 'ACCEPTE') return { label: `Mensualité ${i.rank}`, tone: 'neutral' };
+  if (i.remaining === 0) return { label: 'Payée', tone: 'ok' };
+  return i.dueDate < today ? { label: 'En retard', tone: 'late' } : { label: 'À venir', tone: 'neutral' };
+}

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/server/db';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
@@ -107,6 +108,12 @@ describe('runReminderTick', () => {
     expect(m.status).toBe('ENVOYE');
     expect(m.text).toContain('Montant restant dû');
     expect(await prisma.proofPiece.count({ where: { type: 'RELANCE', source: 'CREANCIA' } })).toBe(1);
+    // La copie conservée (transmise au commissaire de justice) ne contient pas le lien personnel du client.
+    const proof = await prisma.proofPiece.findFirstOrThrow({ where: { type: 'RELANCE', source: 'CREANCIA' } });
+    const copy = readFileSync(proof.filePath, 'utf8');
+    expect(m.text).toMatch(/\/d\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+    expect(copy).not.toMatch(/\/d\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+    expect(copy).toContain('/d/[lien personnel du client]');
   });
 
   it('pas d’envoi sans préavis la veille', async () => {

@@ -1,5 +1,6 @@
 import { DISPUTE_LABELS } from '@/domain/dispute';
 import { Money } from '@/components/Money';
+import { installmentStatus } from '@/domain/plan';
 import { formatDate } from '@/lib/format';
 import type { DebtorInstallment } from '@/server/debtor/view';
 import { decidePlanAction, resolveDisputeAction } from './actions';
@@ -28,7 +29,11 @@ export interface PlanBlock {
   status: keyof typeof PLAN_LABELS;
   proposedAt: Date;
   installments: DebtorInstallment[];
+  /** Pénalités et indemnité déjà réclamées, laissées hors de l'échéancier. */
+  chargesLeftOut: number;
 }
+
+const TONE_CLASS = { ok: 'chip stage-SOLDEE', late: 'chip stage-LITIGE', neutral: 'chip' } as const;
 
 export function DisputeCard({ d }: { d: DisputeBlock }) {
   return (
@@ -51,7 +56,7 @@ export function DisputeCard({ d }: { d: DisputeBlock }) {
   );
 }
 
-export function PlanCard({ p, error }: { p: PlanBlock; error: string | null }) {
+export function PlanCard({ p, error, today }: { p: PlanBlock; error: string | null; today: string }) {
   return (
     <div className="card stack" data-testid="echeancier">
       <h2>Échéancier</h2>
@@ -59,16 +64,22 @@ export function PlanCard({ p, error }: { p: PlanBlock; error: string | null }) {
         <span className="chip">{PLAN_LABELS[p.status]}</span> <span className="muted">proposé le {parisDate(p.proposedAt)}</span>
       </p>
       <ul className="installments">
-        {p.installments.map((i) => (
-          <li key={i.id} className="row-between">
-            <span>{formatDate(i.dueDate)}</span>
-            <Money cents={i.amount} />
-            <span className={i.remaining === 0 && p.status === 'ACCEPTE' ? 'chip stage-SOLDEE' : 'chip'}>
-              {p.status !== 'ACCEPTE' ? `Mensualité ${i.rank}` : i.remaining === 0 ? 'Payée' : 'À venir'}
-            </span>
-          </li>
-        ))}
+        {p.installments.map((i) => {
+          const st = installmentStatus(p.status, i, today);
+          return (
+            <li key={i.id} className="row-between">
+              <span>{formatDate(i.dueDate)}</span>
+              <Money cents={i.amount} />
+              <span className={TONE_CLASS[st.tone]}>{st.label}</span>
+            </li>
+          );
+        })}
       </ul>
+      {p.chargesLeftOut > 0 && (
+        <p className="muted" data-testid="penalites-hors-echeancier">
+          Les pénalités de retard et l&apos;indemnité déjà réclamées (<Money cents={p.chargesLeftOut} />) ne font pas partie de l&apos;échéancier : vous pourrez les demander à part.
+        </p>
+      )}
       {p.status === 'EN_ATTENTE' && error && <p role="alert" className="error">{error}</p>}
       {p.status === 'EN_ATTENTE' && (
         <div className="row">

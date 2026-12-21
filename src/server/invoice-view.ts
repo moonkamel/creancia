@@ -129,6 +129,12 @@ function buildView(inv: InvoiceRow, rates: RatePeriod[], asOf: ISODate): Invoice
   };
 }
 
+/** Vue de la facture, ou `null` si elle n'appartient pas à l'entreprise ; toute autre erreur remonte. */
+export async function findInvoiceView(orgId: string, invoiceId: string, asOf: ISODate): Promise<InvoiceView | null> {
+  const inv = await loadInvoice(orgId, invoiceId);
+  return inv ? buildView(inv, await getRates(), asOf) : null;
+}
+
 export async function getInvoiceView(orgId: string, invoiceId: string, asOf: ISODate): Promise<InvoiceView> {
   const inv = await loadInvoice(orgId, invoiceId);
   if (!inv) throw new Error('Facture introuvable');
