@@ -10,6 +10,7 @@ export interface SettingsValues {
   replyToEmail: string;
   threshold: string;
   tone: string;
+  planMaxInstallments: string;
 }
 
 const initial: SettingsState = { error: null };
@@ -39,6 +40,9 @@ export function SettingsForm({ values }: { values: SettingsValues }) {
         <option value="NEUTRE">Neutre</option>
         <option value="FERME">Ferme</option>
       </select>
+      <label htmlFor="planMaxInstallments">Échéancier proposé par un client : nombre de mensualités accepté sans votre accord (0 à 6)</label>
+      <input id="planMaxInstallments" name="planMaxInstallments" type="number" min={0} max={6} defaultValue={values.planMaxInstallments} required />
+      {err('planMaxInstallments')}
       {state.error && !state.field && <p role="alert" className="error">{state.error}</p>}
       {state.ok && <p role="status">Réglages enregistrés.</p>}
       <button type="submit" disabled={pending}>Enregistrer</button>

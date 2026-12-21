@@ -6,7 +6,7 @@ export async function resetDb(): Promise<void> {
     throw new Error('resetDb refuse de vider une base qui n’est pas creancia_test');
   }
   await prisma.$executeRawUnsafe(
-    'TRUNCATE "Message","ScenarioStep","Scenario","AuditEvent","ProofPiece","Payment","Invoice","Client","Session","Account","VerificationToken","User","Organisation","ReferenceRate" CASCADE',
+    'TRUNCATE "Installment","PaymentPlan","Dispute","Message","ScenarioStep","Scenario","AuditEvent","ProofPiece","Payment","Invoice","Client","Session","Account","VerificationToken","User","Organisation","ReferenceRate" CASCADE',
   );
 }
 

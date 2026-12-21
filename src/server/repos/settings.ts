@@ -11,6 +11,8 @@ export interface SettingsInput {
   replyToEmail: string | null;
   approvalThresholdCents: number;
   tone: Tone;
+  /** Mensualités acceptées sans accord de l'entreprise (0 : toujours soumis). */
+  planMaxInstallments: number;
 }
 
 export class SettingsError extends Error {
@@ -39,6 +41,9 @@ export async function updateSettings(orgId: string, s: SettingsInput): Promise<v
     throw new SettingsError('approvalThresholdCents', 'Le seuil doit être un montant positif.');
   }
   if (!['CORDIAL', 'NEUTRE', 'FERME'].includes(s.tone)) throw new SettingsError('tone', 'Ton inconnu.');
+  if (!Number.isInteger(s.planMaxInstallments) || s.planMaxInstallments < 0 || s.planMaxInstallments > 6) {
+    throw new SettingsError('planMaxInstallments', 'Choisissez entre 0 et 6 mensualités.');
+  }
   await prisma.organisation.update({
     where: { id: orgId },
     data: {
@@ -48,6 +53,7 @@ export async function updateSettings(orgId: string, s: SettingsInput): Promise<v
       replyToEmail,
       approvalThresholdCents: s.approvalThresholdCents,
       tone: s.tone,
+      planMaxInstallments: s.planMaxInstallments,
     },
   });
 }

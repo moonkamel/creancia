@@ -16,6 +16,7 @@ export default async function ReglagesPage() {
           replyToEmail: o.replyToEmail ?? '',
           threshold: (o.approvalThresholdCents / 100).toFixed(2).replace('.', ','),
           tone: o.tone,
+          planMaxInstallments: String(o.planMaxInstallments),
         }}
       />
     </section>

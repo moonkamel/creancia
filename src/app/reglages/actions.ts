@@ -25,6 +25,7 @@ export async function saveSettingsAction(_: SettingsState, formData: FormData): 
       replyToEmail: get('replyToEmail') || null,
       approvalThresholdCents: threshold,
       tone: get('tone') as Tone,
+      planMaxInstallments: Number.parseInt(get('planMaxInstallments'), 10),
     });
   } catch (e) {
     if (e instanceof SettingsError) return { error: e.message, field: e.field };

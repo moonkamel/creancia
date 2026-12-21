@@ -4,7 +4,7 @@ import { SettingsError, updateSettings } from '@/server/repos/settings';
 import { ensureScenario, setActivation } from '@/server/repos/scenarios';
 import { createOrg, resetDb } from '../helpers/db';
 
-const base = { iban: null, bic: null, signature: 'Marie', replyToEmail: null, approvalThresholdCents: 500000, tone: 'CORDIAL' as const };
+const base = { iban: null, bic: null, signature: 'Marie', replyToEmail: null, approvalThresholdCents: 500000, tone: 'CORDIAL' as const, planMaxInstallments: 3 };
 
 describe('updateSettings', () => {
   beforeEach(resetDb);
@@ -24,6 +24,18 @@ describe('updateSettings', () => {
     await ensureScenario(org.id);
     await setActivation(org.id, true);
     await expect(updateSettings(org.id, { ...base, iban: '' })).rejects.toMatchObject({ field: 'iban' });
+  });
+
+  it('enregistre la limite d’échéancier', async () => {
+    const org = await createOrg();
+    await updateSettings(org.id, { ...base, planMaxInstallments: 4 });
+    expect((await prisma.organisation.findUniqueOrThrow({ where: { id: org.id } })).planMaxInstallments).toBe(4);
+  });
+
+  it('refuse une limite d’échéancier hors de 0 à 6', async () => {
+    const org = await createOrg();
+    await expect(updateSettings(org.id, { ...base, planMaxInstallments: 7 })).rejects.toMatchObject({ field: 'planMaxInstallments' });
+    await expect(updateSettings(org.id, { ...base, planMaxInstallments: -1 })).rejects.toMatchObject({ field: 'planMaxInstallments' });
   });
 
   it('refuse un IBAN invalide', async () => {

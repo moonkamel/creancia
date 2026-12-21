@@ -64,6 +64,11 @@ model Organisation {
   signature              String           @default("")
   replyToEmail           String?
   approvalThresholdCents Int              @default(500000)
+  stripeAccountId        String?          @unique
+  stripeChargesEnabled   Boolean          @default(false)
+  stripeSyncedAt         DateTime?
+  stripeSyncAlertedOn    String?
+  planMaxInstallments    Int              @default(3)
   createdAt        DateTime         @default(now())
   users            User[]
   clients          Client[]
@@ -71,6 +76,8 @@ model Organisation {
   auditEvents      AuditEvent[]
   scenario         Scenario?
   messages         Message[]
+  disputes         Dispute[]
+  paymentPlans     PaymentPlan[]
 }
 
 // Tables attendues par l'adaptateur Prisma d'Auth.js, plus le lien vers l'entreprise.
@@ -148,6 +155,8 @@ model Invoice {
   payments       Payment[]
   messages       Message[]
   proofPieces    ProofPiece[]
+  disputes       Dispute[]
+  paymentPlans   PaymentPlan[]
 
   @@unique([organisationId, number])
 }
@@ -159,6 +168,7 @@ model Payment {
   date      String
   amount    Int
   source    String
+  externalId String? @unique
 }
 
 model ProofPiece {
@@ -170,6 +180,8 @@ model ProofPiece {
   originalName String
   source       String
   createdAt    DateTime  @default(now())
+  disputeId    String?
+  dispute      Dispute?  @relation(fields: [disputeId], references: [id], onDelete: SetNull)
 }
 
 model ReferenceRate {
@@ -240,4 +252,66 @@ model Message {
   createdAt           DateTime      @default(now())
 
   @@unique([invoiceId, stepId])
+}
+
+enum DisputeReason {
+  NON_LIVRE
+  NON_CONFORME
+  DEJA_PAYE
+  MONTANT_ERRONE
+  AUTRE
+}
+
+enum DisputeStatus {
+  OUVERT
+  RESOLU
+}
+
+model Dispute {
+  id             String        @id @default(cuid())
+  organisationId String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId      String
+  invoice        Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  reason         DisputeReason
+  comment        String        @default("")
+  status         DisputeStatus @default(OUVERT)
+  createdAt      DateTime      @default(now())
+  resolvedAt     DateTime?
+  resolvedBy     String?
+  pieces         ProofPiece[]
+}
+
+enum PlanStatus {
+  EN_ATTENTE
+  ACCEPTE
+  REFUSE
+  ROMPU
+  TERMINE
+}
+
+model PaymentPlan {
+  id             String        @id @default(cuid())
+  organisationId String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId      String
+  invoice        Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  status         PlanStatus
+  total          Int
+  paidAtStart    Int
+  proposedAt     DateTime      @default(now())
+  decidedAt      DateTime?
+  decidedBy      String?
+  installments   Installment[]
+}
+
+model Installment {
+  id      String      @id @default(cuid())
+  planId  String
+  plan    PaymentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  rank    Int
+  dueDate String
+  amount  Int
+
+  @@unique([planId, rank])
 }
