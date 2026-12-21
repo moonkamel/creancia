@@ -5,6 +5,8 @@ export type BlockReason =
   | 'SOLDEE'
   | 'PAIEMENT_RECU'
   | 'LITIGE'
+  | 'ECHEANCIER_DEMANDE'
+  | 'ECHEANCIER'
   | 'PAUSE'
   | 'PROCEDURE_COLLECTIVE'
   | 'SANS_EMAIL'
@@ -15,6 +17,8 @@ export const BLOCK_LABELS: Record<BlockReason, string> = {
   SOLDEE: 'Facture soldée',
   PAIEMENT_RECU: 'Paiement reçu : relances arrêtées',
   LITIGE: 'Facture contestée : relances arrêtées',
+  ECHEANCIER_DEMANDE: 'Échéancier proposé par le client : à examiner',
+  ECHEANCIER: 'Échéancier accepté : relances arrêtées',
   PAUSE: 'Relances en pause',
   PROCEDURE_COLLECTIVE: 'Client en procédure collective : déclarez votre créance au lieu de relancer',
   SANS_EMAIL: 'Adresse e-mail du client manquante',
@@ -33,6 +37,8 @@ export interface BlockInput {
   collectiveProcedure: boolean;
   clientEmail: string | null;
   scenarioActive: boolean;
+  /** Échéancier en cours sur la facture (accepté ou en attente de décision), sinon null. */
+  plan?: 'ACCEPTE' | 'EN_ATTENTE' | null;
 }
 
 /** Premier motif qui interdit de relancer, ou null. */
@@ -40,6 +46,8 @@ export function reminderBlock(i: BlockInput): BlockReason | null {
   if (i.outstanding <= 0) return 'SOLDEE';
   if (i.totalPaid > i.resumedPaid) return 'PAIEMENT_RECU';
   if (i.contested) return 'LITIGE';
+  if (i.plan === 'EN_ATTENTE') return 'ECHEANCIER_DEMANDE';
+  if (i.plan === 'ACCEPTE') return 'ECHEANCIER';
   if (i.collectiveProcedure) return 'PROCEDURE_COLLECTIVE';
   if (i.paused) return 'PAUSE';
   if (!i.clientEmail?.trim()) return 'SANS_EMAIL';

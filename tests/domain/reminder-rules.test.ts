@@ -17,6 +17,9 @@ describe('reminderBlock', () => {
   it('sans e-mail', () => expect(reminderBlock({ ...ok, clientEmail: null })).toBe('SANS_EMAIL'));
   it('sans e-mail (vide)', () => expect(reminderBlock({ ...ok, clientEmail: '  ' })).toBe('SANS_EMAIL'));
   it('inactif', () => expect(reminderBlock({ ...ok, scenarioActive: false })).toBe('RELANCES_INACTIVES'));
+  it('échéancier proposé, en attente', () => expect(reminderBlock({ ...ok, plan: 'EN_ATTENTE' })).toBe('ECHEANCIER_DEMANDE'));
+  it('échéancier accepté', () => expect(reminderBlock({ ...ok, plan: 'ACCEPTE' })).toBe('ECHEANCIER'));
+  it('ordre : paiement reçu avant échéancier', () => expect(reminderBlock({ ...ok, totalPaid: 100, plan: 'ACCEPTE' })).toBe('PAIEMENT_RECU'));
   it('ordre : soldée avant litige', () => expect(reminderBlock({ ...ok, outstanding: 0, contested: true })).toBe('SOLDEE'));
 });
 

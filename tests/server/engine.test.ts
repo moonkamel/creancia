@@ -335,6 +335,20 @@ describe('runReminderTick', () => {
     expect((await prisma.message.findUniqueOrThrow({ where: { id: ferme.id } })).plannedFor).toBe('2026-10-25');
   });
 
+  it('échéancier accepté : plus rien de planifié, message prévu annulé', async () => {
+    const { org, invoice } = await setup();
+    await tick('2026-09-25');
+    await prisma.paymentPlan.create({
+      data: { organisationId: org.id, invoiceId: invoice.id, status: 'ACCEPTE', total: 480000, paidAtStart: 0 },
+    });
+    await tick('2026-09-26');
+    const m = (await messages())[0];
+    expect(m.status).toBe('ANNULE');
+    expect(m.cancelReason).toBe('Échéancier accepté : relances arrêtées');
+    expect(toClient()).toHaveLength(0);
+    expect((await tick('2026-10-10')).planned).toBe(0);
+  });
+
   it('getReminderStatus signale un client sans e-mail', async () => {
     const { org, invoice } = await setup({ email: null });
     const s = await getReminderStatus(org.id, invoice.id, '2026-09-25');

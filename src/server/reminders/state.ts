@@ -2,14 +2,16 @@ import { computeLateCharges, type LateCharges } from '@/domain/penalties';
 import { reminderBlock, type BlockReason } from '@/domain/reminder-rules';
 import type { StepKind } from '@/domain/scenario';
 import type { ISODate, RatePeriod } from '@/domain/types';
+import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/server/db';
 
 const include = {
   client: true,
   payments: true,
   messages: true,
-  organisation: { include: { scenario: { include: { steps: true } }, users: { orderBy: { email: 'asc' as const } } } },
-} as const;
+  paymentPlans: { where: { status: { in: ['ACCEPTE', 'EN_ATTENTE'] } }, orderBy: { proposedAt: 'desc' }, take: 1 },
+  organisation: { include: { scenario: { include: { steps: true } }, users: { orderBy: { email: 'asc' } } } },
+} satisfies Prisma.InvoiceInclude;
 
 export function loadInvoiceState(invoiceId: string) {
   return prisma.invoice.findUnique({ where: { id: invoiceId }, include });
@@ -35,6 +37,7 @@ export function blockFor(s: InvoiceState): BlockReason | null {
     collectiveProcedure: !!s.client.collectiveProcedurePublishedAt,
     clientEmail: s.client.email,
     scenarioActive: !!s.organisation.scenario?.activatedAt,
+    plan: s.paymentPlans[0] ? (s.paymentPlans[0].status as 'ACCEPTE' | 'EN_ATTENTE') : null,
   });
 }
 

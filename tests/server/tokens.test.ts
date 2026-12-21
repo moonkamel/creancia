@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { signToken, verifyToken } from '@/server/tokens';
+import { debtorLink, signDebtorToken, signToken, verifyDebtorToken, verifyToken } from '@/server/tokens';
 
 const now = new Date('2026-11-15T10:00:00Z');
 
@@ -24,5 +24,28 @@ describe('liens signés', () => {
   it('n’importe quoi', () => {
     expect(verifyToken('n-importe-quoi', now)).toEqual({ error: 'INVALIDE' });
     expect(verifyToken('a.b.c', now)).toEqual({ error: 'INVALIDE' });
+  });
+});
+
+describe('liens de l’espace débiteur', () => {
+  it('aller-retour', () => {
+    expect(verifyDebtorToken(signDebtorToken('inv_1', now), now)).toEqual({ invoiceId: 'inv_1' });
+  });
+  it('un lien débiteur ne vaut pas lien dirigeant, et inversement', () => {
+    expect(verifyToken(signDebtorToken('inv_1', now), now)).toEqual({ error: 'INVALIDE' });
+    expect(verifyDebtorToken(signToken('msg_1', now), now)).toEqual({ error: 'INVALIDE' });
+  });
+  it('valable 60 jours', () => {
+    const t = signDebtorToken('inv_1', now);
+    expect(verifyDebtorToken(t, new Date(now.getTime() + 59 * 86400000))).toEqual({ invoiceId: 'inv_1' });
+    expect(verifyDebtorToken(t, new Date(now.getTime() + 61 * 86400000))).toEqual({ error: 'EXPIRE' });
+  });
+  it('falsifié', () => {
+    const [, sig] = signDebtorToken('inv_1', now).split('.');
+    const forged = Buffer.from(JSON.stringify({ m: 'inv_2', exp: now.getTime() + 1e9 })).toString('base64url');
+    expect(verifyDebtorToken(`${forged}.${sig}`, now)).toEqual({ error: 'INVALIDE' });
+  });
+  it('debtorLink pointe vers /d/', () => {
+    expect(debtorLink('inv_1')).toMatch(/\/d\/[^/]+\.[^/]+$/);
   });
 });
