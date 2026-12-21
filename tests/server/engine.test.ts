@@ -339,7 +339,8 @@ describe('runReminderTick', () => {
     const { org, invoice } = await setup();
     await tick('2026-09-25');
     await prisma.paymentPlan.create({
-      data: { organisationId: org.id, invoiceId: invoice.id, status: 'ACCEPTE', total: 480000, paidAtStart: 0 },
+      data: { organisationId: org.id, invoiceId: invoice.id, status: 'ACCEPTE', total: 480000, paidAtStart: 0,
+        installments: { create: [{ rank: 1, dueDate: '2026-10-20', amount: 240000 }, { rank: 2, dueDate: '2026-11-20', amount: 240000 }] } },
     });
     await tick('2026-09-26');
     const m = (await messages())[0];
