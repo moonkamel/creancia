@@ -88,7 +88,7 @@ test("espace débiteur : échéancier, litige, paiement Stripe et arrêt des rel
   const payload = JSON.stringify({
     id: 'evt_e2e_1', object: 'event', type: 'checkout.session.completed', account: 'acct_e2e', api_version: '2026-12-16.endive',
     created: Math.floor(Date.parse('2026-11-16T10:00:00Z') / 1000), livemode: false, pending_webhooks: 0, request: null,
-    data: { object: { id: 'cs_e2e_1', object: 'checkout.session', amount_total: 60000, created: 1_794_000_000, status: 'complete', payment_status: 'paid', metadata: { invoiceId: inv.id, installmentId: '' } } },
+    data: { object: { id: 'cs_e2e_1', object: 'checkout.session', amount_total: 60000, currency: 'eur', created: 1_794_000_000, status: 'complete', payment_status: 'paid', metadata: { invoiceId: inv.id, installmentId: '' } } },
   });
   const signature = new Stripe('sk_test_verification_seulement').webhooks.generateTestHeaderString({ payload, secret: process.env.STRIPE_WEBHOOK_SECRET! });
   for (let i = 0; i < 2; i++) {
