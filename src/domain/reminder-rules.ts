@@ -1,0 +1,52 @@
+import type { StepKind } from './scenario';
+import type { Cents } from './types';
+
+export type BlockReason =
+  | 'SOLDEE'
+  | 'PAIEMENT_RECU'
+  | 'LITIGE'
+  | 'PAUSE'
+  | 'PROCEDURE_COLLECTIVE'
+  | 'SANS_EMAIL'
+  | 'RELANCES_INACTIVES'
+  | 'TAUX_MANQUANT';
+
+export const BLOCK_LABELS: Record<BlockReason, string> = {
+  SOLDEE: 'Facture soldée',
+  PAIEMENT_RECU: 'Paiement reçu : relances arrêtées',
+  LITIGE: 'Facture contestée : relances arrêtées',
+  PAUSE: 'Relances en pause',
+  PROCEDURE_COLLECTIVE: 'Client en procédure collective : déclarez votre créance au lieu de relancer',
+  SANS_EMAIL: 'Adresse e-mail du client manquante',
+  RELANCES_INACTIVES: 'Relances automatiques non activées',
+  TAUX_MANQUANT: 'Taux de référence manquant : pénalités incalculables',
+};
+
+export interface BlockInput {
+  outstanding: Cents;
+  /** Total des paiements enregistrés sur la facture. */
+  totalPaid: Cents;
+  /** Total payé au moment où l'entreprise a repris les relances. */
+  resumedPaid: Cents;
+  contested: boolean;
+  paused: boolean;
+  collectiveProcedure: boolean;
+  clientEmail: string | null;
+  scenarioActive: boolean;
+}
+
+/** Premier motif qui interdit de relancer, ou null. */
+export function reminderBlock(i: BlockInput): BlockReason | null {
+  if (i.outstanding <= 0) return 'SOLDEE';
+  if (i.totalPaid > i.resumedPaid) return 'PAIEMENT_RECU';
+  if (i.contested) return 'LITIGE';
+  if (i.collectiveProcedure) return 'PROCEDURE_COLLECTIVE';
+  if (i.paused) return 'PAUSE';
+  if (!i.clientEmail?.trim()) return 'SANS_EMAIL';
+  if (!i.scenarioActive) return 'RELANCES_INACTIVES';
+  return null;
+}
+
+export function requiresApproval(kind: StepKind, amountTtc: Cents, thresholdCents: Cents): boolean {
+  return kind === 'MISE_EN_DEMEURE' || amountTtc > thresholdCents;
+}
