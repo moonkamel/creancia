@@ -1,0 +1,69 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { isValidISODate } from '@/domain/dates';
+import type { ProofType } from '@/domain/proof';
+import { prisma } from '@/server/db';
+import { recordAudit } from '@/server/audit';
+import { addPayment } from '@/server/repos/invoices';
+import { requireOrganisation } from '@/server/session';
+import { saveUpload } from '@/server/storage';
+import { parseFrenchAmount } from '@/server/import/csv';
+
+const PROOF_TYPES = ['FACTURE', 'BON_COMMANDE', 'CGV', 'PREUVE_LIVRAISON', 'PREUVE_RECEPTION', 'RELANCE', 'MISE_EN_DEMEURE', 'AUTRE'] as const;
+
+export type ActionState = { error: string | null; ok?: boolean };
+
+async function ownInvoice(invoiceId: string) {
+  const ctx = await requireOrganisation();
+  const invoice = await prisma.invoice.findFirst({ where: { id: invoiceId, organisationId: ctx.organisation.id } });
+  if (!invoice) throw new Error('Facture introuvable');
+  return { ...ctx, invoice };
+}
+
+export async function addPaymentAction(invoiceId: string, _: ActionState, formData: FormData): Promise<ActionState> {
+  const { user, organisation, invoice } = await ownInvoice(invoiceId);
+  const date = String(formData.get('date') ?? '');
+  let amount: number;
+  try {
+    amount = parseFrenchAmount(String(formData.get('amount') ?? ''));
+  } catch {
+    return { error: 'Montant illisible.' };
+  }
+  if (amount <= 0) return { error: 'Le montant doit être positif.' };
+  if (!isValidISODate(date)) return { error: 'Date invalide.' };
+  await addPayment(invoice.id, { date, amount }, 'MANUEL');
+  await recordAudit(organisation.id, user.email, 'PAIEMENT_AJOUTE', { invoiceId, date, amount });
+  revalidatePath(`/factures/${invoiceId}`);
+  revalidatePath('/');
+  return { error: null, ok: true };
+}
+
+export async function addProofAction(invoiceId: string, _: ActionState, formData: FormData): Promise<ActionState> {
+  const { user, organisation, invoice } = await ownInvoice(invoiceId);
+  const type = z.enum(PROOF_TYPES).safeParse(formData.get('type'));
+  const file = formData.get('file');
+  if (!type.success) return { error: 'Choisissez le type de pièce.' };
+  if (!(file instanceof File) || file.size === 0) return { error: 'Choisissez un fichier.' };
+  try {
+    const saved = await saveUpload(organisation.id, file);
+    await prisma.proofPiece.create({
+      data: { invoiceId: invoice.id, type: type.data as ProofType, filePath: saved.path, originalName: saved.originalName, source: 'MANUEL' },
+    });
+    await recordAudit(organisation.id, user.email, 'PIECE_AJOUTEE', { invoiceId, type: type.data, name: saved.originalName });
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  revalidatePath(`/factures/${invoiceId}`);
+  revalidatePath('/');
+  return { error: null, ok: true };
+}
+
+export async function setContestedAction(invoiceId: string, contested: boolean): Promise<void> {
+  const { user, organisation, invoice } = await ownInvoice(invoiceId);
+  await prisma.invoice.update({ where: { id: invoice.id }, data: { contested } });
+  await recordAudit(organisation.id, user.email, contested ? 'FACTURE_CONTESTEE' : 'CONTESTATION_LEVEE', { invoiceId });
+  revalidatePath(`/factures/${invoiceId}`);
+  revalidatePath('/');
+}

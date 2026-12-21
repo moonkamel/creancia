@@ -1,0 +1,118 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { todayParis } from '@/domain/dates';
+import { PROCEDURE_LEGAL_NOTES } from '@/domain/routing';
+import { PROOF_LABELS, type ProofType } from '@/domain/proof';
+import { Money } from '@/components/Money';
+import { ProofDots } from '@/components/ProofDots';
+import { formatDate } from '@/lib/format';
+import { prisma } from '@/server/db';
+import { getInvoiceView, STAGE_LABELS } from '@/server/invoice-view';
+import { requireOrganisation } from '@/server/session';
+import { confirmClientCommercantAction } from '../../clients/[id]/actions';
+import { setContestedAction } from './actions';
+import { PaymentForm, ProofForm } from './Forms';
+
+export const dynamic = 'force-dynamic';
+
+const CHECKLIST: Array<{ label: string; types: ProofType[] }> = [
+  { label: PROOF_LABELS.FACTURE, types: ['FACTURE'] },
+  { label: 'Bon de commande, devis signé ou CGV acceptées', types: ['BON_COMMANDE', 'CGV'] },
+  { label: PROOF_LABELS.PREUVE_LIVRAISON, types: ['PREUVE_LIVRAISON'] },
+  { label: PROOF_LABELS.PREUVE_RECEPTION, types: ['PREUVE_RECEPTION'] },
+];
+
+export default async function FacturePage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const { organisation } = await requireOrganisation();
+  const asOf = todayParis();
+  const view = await getInvoiceView(organisation.id, id, asOf).catch(() => null);
+  if (!view) notFound();
+  const pieces = await prisma.proofPiece.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } });
+  const present = new Set(pieces.map((p) => p.type));
+  const legalNote = PROCEDURE_LEGAL_NOTES[view.routing.procedure];
+
+  return (
+    <section className="stack">
+      <Link href="/">← Tableau de bord</Link>
+      <header>
+        <p className="muted">{view.clientName}</p>
+        <h1>Facture {view.number}</h1>
+        <p>
+          <span className={`chip stage-${view.stage}`} data-testid="stage">{STAGE_LABELS[view.stage]}</span>{' '}
+          <span className="muted">Émise le {formatDate(view.issueDate)}, échéance le {formatDate(view.dueDate)}</span>
+        </p>
+      </header>
+
+      <div className="card stack">
+        <h2>Ce qu'on vous doit</h2>
+        {view.chargesError && <p role="alert" className="error">{view.chargesError}. Les pénalités ne peuvent pas être calculées.</p>}
+        <dl className="breakdown">
+          <dt>Montant de la facture</dt><dd><Money cents={view.amountTtc} /></dd>
+          <dt>Reste à payer</dt><dd><Money cents={view.outstanding} /></dd>
+          {view.charges && view.outstanding > 0 && (
+            <>
+              <dt>Pénalités de retard ({view.charges.daysLate} jours)</dt><dd><Money cents={view.charges.penalties} /></dd>
+              <dt>Indemnité forfaitaire de recouvrement</dt><dd><Money cents={view.charges.indemnity} /></dd>
+              <dt><strong>Total dû</strong></dt><dd><strong><Money cents={view.charges.totalDue} /></strong></dd>
+            </>
+          )}
+        </dl>
+      </div>
+
+      <div className="card stack">
+        <h2>Que faire ?</h2>
+        {view.clientCommercant === 'A_CONFIRMER' && view.outstanding > 0 && (
+          <div className="callout stack">
+            <p>Votre client est-il commerçant ?</p>
+            <div className="row">
+              <form action={confirmClientCommercantAction.bind(null, view.clientId, 'OUI')}><button type="submit">Oui</button></form>
+              <form action={confirmClientCommercantAction.bind(null, view.clientId, 'NON')}><button type="submit" className="secondary">Non</button></form>
+            </div>
+          </div>
+        )}
+        <p data-testid="routing-reason">{view.routing.reason}</p>
+        {view.routing.deadline && <p className="error">Date limite : {formatDate(view.routing.deadline)}</p>}
+        {legalNote && (
+          <details>
+            <summary>En savoir plus</summary>
+            <p className="muted">{legalNote}</p>
+            <p className="muted">La créance se prescrit le {formatDate(view.routing.prescriptionDate)}.</p>
+          </details>
+        )}
+        <button type="button" disabled title="Bientôt disponible">
+          Préparer le dossier pour le commissaire de justice (bientôt disponible)
+        </button>
+      </div>
+
+      <div className="card stack">
+        <h2>Dossier de preuve <ProofDots dots={view.proof.dots} /></h2>
+        <ul className="checklist">
+          {CHECKLIST.map((c) => {
+            const ok = c.types.some((t) => present.has(t));
+            return <li key={c.label} className={ok ? 'ok' : 'ko'}>{ok ? '✓' : '○'} {c.label}</li>;
+          })}
+        </ul>
+        {pieces.length > 0 && (
+          <ul className="muted">
+            {pieces.map((p) => <li key={p.id}>{PROOF_LABELS[p.type]} : {p.originalName}</li>)}
+          </ul>
+        )}
+        <ProofForm invoiceId={view.id} />
+      </div>
+
+      {view.outstanding > 0 && (
+        <div className="card stack">
+          <h2>Enregistrer un paiement</h2>
+          <PaymentForm invoiceId={view.id} defaultDate={asOf} />
+        </div>
+      )}
+
+      <form action={setContestedAction.bind(null, view.id, !view.contested)}>
+        <button type="submit" className="secondary">
+          {view.contested ? 'Lever la contestation' : 'Marquer comme contestée'}
+        </button>
+      </form>
+    </section>
+  );
+}
