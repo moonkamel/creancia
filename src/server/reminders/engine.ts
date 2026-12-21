@@ -12,6 +12,7 @@ import { recordAudit } from '@/server/audit';
 import { prisma } from '@/server/db';
 import { getTransport, type MailTransport } from '@/server/mail/transport';
 import { getRates } from '@/server/repos/rates';
+import { debtorLink } from '@/server/tokens';
 import { checkPlans } from '@/server/debtor/company';
 import { sendApprovalRequest, sendDailyNotice, type NoticeLine } from './notify';
 import {
@@ -51,6 +52,7 @@ function composeFor(s: InvoiceState, m: { kind: StepKind; subject: string; body:
     invoice: { number: s.number, issueDate: s.issueDate, dueDate: s.dueDate, outstanding: outstandingOf(s) },
     charges: chargesFor(s, m.kind, today, rates),
     commercialDebtor: s.client.commercant === 'OUI',
+    debtorLink: debtorLink(s.id),
     org: { name: org.name, siren: org.siren, address: org.address, iban: org.iban ?? '', bic: org.bic, signature: org.signature },
   });
 }

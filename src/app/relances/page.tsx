@@ -20,6 +20,7 @@ export default async function RelancesPage() {
       invoice: { number: 'F-0001', issueDate: '2026-10-01', dueDate: '2026-10-31', outstanding: 120000 },
       charges: sampleCharges,
       commercialDebtor: true,
+      debtorLink: `${(process.env.AUTH_URL ?? 'http://localhost:3000').replace(/\/$/, '')}/d/…`,
       org: { name: org.name, siren: org.siren, address: org.address, iban: org.iban ?? 'FR76XXXXXXXXXXXXXXXXXXXXXXX', bic: org.bic, signature: org.signature },
     });
     return {

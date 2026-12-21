@@ -11,6 +11,8 @@ export interface ComposeInput {
   charges: LateCharges | null;
   /** Client confirmé commerçant : pénalités légales (L441-10). Sinon, seules des pénalités contractuelles sont citées. */
   commercialDebtor: boolean;
+  /** Lien signé vers l'espace débiteur, écrit par le code (l'IA ne le voit jamais). */
+  debtorLink: string | null;
   org: { name: string; siren: string; address: string; iban: string; bic: string | null; signature: string };
 }
 
@@ -62,6 +64,7 @@ export function composeMessage(c: ComposeInput): { subject: string; text: string
     facts.push(`Total dû : ${formatEuros(c.charges.totalDue)}`);
   }
   facts.push(`Règlement par virement : IBAN ${groupIban(org.iban)}${org.bic ? `, BIC ${org.bic}` : ''} — référence ${inv.number}`);
+  if (c.debtorLink) facts.push(`Pour payer en ligne, proposer un échéancier ou nous signaler un problème : ${c.debtorLink}`);
 
   const closing =
     c.kind === 'MISE_EN_DEMEURE'
@@ -76,5 +79,10 @@ export function composeMessage(c: ComposeInput): { subject: string; text: string
   const aiNotice = `Ce message a été rédigé avec l'aide d'une intelligence artificielle, à partir de modèles validés par ${org.name}.`;
 
   const text = [c.body.trim(), facts.join('\n'), closing, signature, aiNotice].join('\n\n');
-  return { subject: c.subject, text, html: `<div style="font-family:sans-serif;line-height:1.5">${textToHtml(text)}</div>` };
+  let body = textToHtml(text);
+  if (c.debtorLink) {
+    const escaped = textToHtml(c.debtorLink);
+    body = body.replace(escaped, `<a href="${escaped}">${escaped}</a>`);
+  }
+  return { subject: c.subject, text, html: `<div style="font-family:sans-serif;line-height:1.5">${body}</div>` };
 }

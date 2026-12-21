@@ -6,6 +6,7 @@ import { approveMessage } from '@/server/reminders/decisions';
 import { getReminderStatus } from '@/server/reminders/status';
 import { addPayment } from '@/server/repos/invoices';
 import { ensureScenario, setActivation } from '@/server/repos/scenarios';
+import { verifyDebtorToken } from '@/server/tokens';
 import { createOrg, resetDb } from '../helpers/db';
 
 const CLIENT_EMAIL = 'compta@dupont.fr';
@@ -97,6 +98,10 @@ describe('runReminderTick', () => {
     expect(toClient()[0].subject).toContain('F-1001');
     expect(toClient()[0].fromName).toBe('Atelier Vert (via Créancia)');
     expect(toClient()[0].replyTo).toBe(BOSS_EMAIL);
+    const token = /\/d\/([A-Za-z0-9_.-]+)/.exec(toClient()[0].text)?.[1];
+    expect(token).toBeDefined();
+    expect(verifyDebtorToken(token!)).toEqual({ invoiceId: (await messages())[0].invoiceId });
+    expect(toClient()[0].html).toContain(`href="`);
     const m = (await messages())[0];
     expect(m.status).toBe('ENVOYE');
     expect(m.text).toContain('Montant restant dû');

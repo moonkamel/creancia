@@ -9,11 +9,21 @@ const base: ComposeInput = {
   invoice: { number: 'F-1001', issueDate: '2026-09-01', dueDate: '2026-10-01', outstanding: 480000 },
   charges: null,
   commercialDebtor: true,
+  debtorLink: null,
   org: { name: 'Atelier Vert', siren: '732829320', address: '1 rue des Lilas, 75011 Paris', iban: 'FR7630006000011234567890189', bic: null, signature: 'Marie Martin' },
 };
 const charges = { daysLate: 19, outstanding: 480000, penalties: 12345, indemnity: 4000, totalDue: 496345 };
 
 describe('composeMessage', () => {
+  it("lien vers l'espace débiteur après le virement, cliquable en HTML", () => {
+    const link = 'https://creancia.fr/d/abc.def';
+    const { text, html } = composeMessage({ ...base, debtorLink: link });
+    expect(text).toContain(`Pour payer en ligne, proposer un échéancier ou nous signaler un problème : ${link}`);
+    expect(text.indexOf('Règlement par virement')).toBeLessThan(text.indexOf(link));
+    expect(html).toContain(`<a href="${link}">${link}</a>`);
+    expect(composeMessage(base).text).not.toContain('/d/');
+  });
+
   it('constat : faits, courtoisie, mention IA, pas de pénalités', () => {
     const { text, subject, html } = composeMessage(base);
     expect(subject).toBe('Facture F-1001 : échéance dépassée');
