@@ -12,6 +12,7 @@ import { recordAudit } from '@/server/audit';
 import { prisma } from '@/server/db';
 import { getTransport, type MailTransport } from '@/server/mail/transport';
 import { getRates } from '@/server/repos/rates';
+import { checkPlans } from '@/server/debtor/company';
 import { sendApprovalRequest, sendDailyNotice, type NoticeLine } from './notify';
 import {
   blockFor, bossEmail, chargesFor, loadInvoiceState, loadOrgInvoiceStates, outstandingOf, type InvoiceState,
@@ -24,6 +25,7 @@ export interface TickReport {
   cancelled: number;
   failed: number;
   postponed: number;
+  plansBroken: number;
 }
 
 export interface TickOptions {
@@ -316,10 +318,11 @@ export async function runReminderTick(opts: TickOptions): Promise<TickReport> {
   const transport = opts.transport ?? getTransport();
   const draft = opts.draft === undefined ? defaultDraft() : opts.draft;
   const rates = await getRates();
-  const report: TickReport = { planned: 0, awaitingApproval: 0, sent: 0, cancelled: 0, failed: 0, postponed: 0 };
+  const report: TickReport = { planned: 0, awaitingApproval: 0, sent: 0, cancelled: 0, failed: 0, postponed: 0, plansBroken: 0 };
 
   await sendDue(today, now, transport, rates, report);
   await postponeStale(today, report);
+  report.plansBroken = await checkPlans(today, transport);
   const orgs = await prisma.scenario.findMany({ where: { activatedAt: { not: null } }, select: { organisationId: true } });
   for (const { organisationId } of orgs) {
     await planOrganisation(organisationId, today, now, transport, draft, rates, report);

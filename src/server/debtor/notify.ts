@@ -62,7 +62,7 @@ export async function notifyDebtorPlan(transport: MailTransport, to: string, p: 
         ]
       : outcome === 'TRANSMIS'
         ? [`Votre proposition de régler la facture ${p.invoiceNumber} en ${p.installments.length} fois a été transmise à ${p.orgName}, qui vous répondra.`]
-        : [`${p.orgName} n'a pas retenu votre proposition d'échéancier pour la facture ${p.invoiceNumber} et reviendra vers vous.`, `Votre espace : ${debtorLink(p.invoiceId)}`];
+        : [`${p.orgName} n'a pas retenu votre proposition d'échéancier pour la facture ${p.invoiceNumber} et vous recontactera.`, `Votre espace : ${debtorLink(p.invoiceId)}`];
   await send(transport, to, `${p.orgName} (via Créancia)`, subject, ['Bonjour,', ...body, `Cordialement,\n${p.orgName}`], replyTo);
 }
 
