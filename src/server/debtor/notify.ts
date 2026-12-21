@@ -87,10 +87,23 @@ export async function notifyBossPlanBroken(transport: MailTransport, to: string,
 }
 
 /** Au dirigeant : paiement reçu en ligne. */
-export async function notifyBossPayment(transport: MailTransport, to: string, d: { clientName: string; invoiceId: string; invoiceNumber: string; amount: Cents }) {
+export async function notifyBossPayment(
+  transport: MailTransport, to: string, d: { clientName: string; invoiceId: string; invoiceNumber: string; amount: Cents; procedureOpen?: boolean },
+) {
   await send(transport, to, 'Créancia', `Paiement reçu : ${formatEuros(d.amount)} pour la facture ${d.invoiceNumber}`, [
     'Bonjour,',
     `${d.clientName} a payé ${formatEuros(d.amount)} en ligne pour la facture ${d.invoiceNumber}. Les relances sont arrêtées sur cette facture.`,
+    ...(d.procedureOpen ? ['Un dossier est chez votre commissaire de justice : prévenez-le de ce paiement.'] : []),
+    `Voir la facture : ${appUrl(`/factures/${d.invoiceId}`)}`,
+    SIGN_OFF,
+  ]);
+}
+
+export async function notifyBossDisputeDuringProcedure(transport: MailTransport, to: string, d: { clientName: string; invoiceId: string; invoiceNumber: string }) {
+  await send(transport, to, 'Créancia', `Urgent : ${d.clientName} conteste la facture ${d.invoiceNumber}`, [
+    'Bonjour,',
+    `Prévenez votre commissaire de justice : votre client conteste la facture, la procédure sans juge n’est plus possible.`,
+    `${d.clientName} vient de signaler un problème sur la facture ${d.invoiceNumber}, dont le dossier est chez votre commissaire de justice.`,
     `Voir la facture : ${appUrl(`/factures/${d.invoiceId}`)}`,
     SIGN_OFF,
   ]);

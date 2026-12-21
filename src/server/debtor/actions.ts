@@ -5,12 +5,13 @@ import { BLOCK_LABELS } from '@/domain/reminder-rules';
 import type { ISODate } from '@/domain/types';
 import { todayParis } from '@/domain/dates';
 import { recordAudit } from '@/server/audit';
+import { withInvoiceLock } from '@/server/lock';
 import { prisma } from '@/server/db';
 import { getTransport, type MailTransport } from '@/server/mail/transport';
 import type { PaymentGateway } from '@/server/payments/gateway';
 import { bossEmail, loadInvoiceState, outstandingOf, totalPaid, type InvoiceState } from '@/server/reminders/state';
 import { MAX_UPLOAD_BYTES, saveUpload } from '@/server/storage';
-import { DISPUTE_LABELS, notifyBossDispute, notifyBossPlan, notifyDebtorPlan, type DisputeReasonCode } from './notify';
+import { DISPUTE_LABELS, notifyBossDispute, notifyBossDisputeDuringProcedure, notifyBossPlan, notifyDebtorPlan, type DisputeReasonCode } from './notify';
 import { getDebtorView } from './view';
 
 export type DebtorResult = { ok: true; message: string } | { ok: false; error: string };
@@ -42,19 +43,6 @@ async function safely(orgId: string, what: string, fn: () => Promise<void>) {
   }
 }
 
-/**
- * Sérialise les actions du débiteur sur une même facture (deux onglets, un double clic) :
- * le contrôle « déjà un échéancier / un litige » et la création se font sous un verrou PostgreSQL.
- */
-async function withInvoiceLock<T>(invoiceId: string, fn: () => Promise<T>): Promise<T> {
-  return prisma.$transaction(
-    async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${invoiceId}))`;
-      return fn();
-    },
-    { timeout: 20_000, maxWait: 20_000 },
-  );
-}
 
 const activePlan = (invoiceId: string) =>
   prisma.paymentPlan.findFirst({ where: { invoiceId, status: { in: ['ACCEPTE', 'EN_ATTENTE'] } }, include: { installments: true } });
@@ -169,6 +157,15 @@ export async function reportDispute(
     await safely(s.organisationId, 'litige.dirigeant', () =>
       notifyBossDispute(transport, boss, { clientName: s.client.name, invoiceId, invoiceNumber: s.number, reason, comment, pieces: saved.length }),
     );
+  }
+  // Dossier chez le commissaire : la procédure sans juge n'est plus possible sur une facture contestée.
+  if (s.procedures.length > 0) {
+    await recordAudit(s.organisationId, ACTOR, 'procedure.litige', { invoiceId, procedureId: s.procedures[0].id });
+    if (boss) {
+      await safely(s.organisationId, 'litige.procedure', () =>
+        notifyBossDisputeDuringProcedure(transport, boss, { clientName: s.client.name, invoiceId, invoiceNumber: s.number }),
+      );
+    }
   }
   return { ok: true, message: `Merci. ${s.organisation.name} a été prévenue et reviendra vers vous. Les relances sont arrêtées sur cette facture.` };
 }

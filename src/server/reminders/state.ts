@@ -10,6 +10,7 @@ const include = {
   payments: true,
   messages: true,
   paymentPlans: { where: { status: { in: ['ACCEPTE', 'EN_ATTENTE'] } }, orderBy: { proposedAt: 'desc' }, take: 1 },
+  procedures: { where: { status: { notIn: ['REGLEE', 'ABANDONNEE'] } }, take: 1 },
   organisation: { include: { scenario: { include: { steps: true } }, users: { orderBy: { email: 'asc' } } } },
 } satisfies Prisma.InvoiceInclude;
 
@@ -38,6 +39,7 @@ export function blockFor(s: InvoiceState): BlockReason | null {
     clientEmail: s.client.email,
     scenarioActive: !!s.organisation.scenario?.activatedAt,
     plan: s.paymentPlans[0] ? (s.paymentPlans[0].status as 'ACCEPTE' | 'EN_ATTENTE') : null,
+    openProcedure: s.procedures.length > 0,
   });
 }
 

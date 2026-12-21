@@ -45,7 +45,10 @@ export async function recordStripePayment(accountId: string, s: PaidSession, tra
   const boss = state && bossEmail(state);
   if (state && boss) {
     try {
-      await notifyBossPayment(transport, boss, { clientName: state.client.name, invoiceId: invoice.id, invoiceNumber: invoice.number, amount: s.amount });
+      await notifyBossPayment(transport, boss, {
+        clientName: state.client.name, invoiceId: invoice.id, invoiceNumber: invoice.number, amount: s.amount,
+        procedureOpen: state.procedures.length > 0,
+      });
     } catch (e) {
       await recordAudit(org.id, ACTOR, 'notification.echec', { quoi: 'stripe.paiement', erreur: (e as Error).message });
     }

@@ -5,8 +5,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MESSAGE_VALIDITY_MS = 7 * DAY_MS;
 /** Liens de l'espace débiteur : une facture, 60 jours. */
 const DEBTOR_VALIDITY_MS = 60 * DAY_MS;
+/** Liens du commissaire de justice : une procédure, 30 jours. */
+const DOSSIER_VALIDITY_MS = 30 * DAY_MS;
 
-type Purpose = 'lien-message' | 'espace-debiteur';
+type Purpose = 'lien-message' | 'espace-debiteur' | 'dossier-commissaire';
 type Verified = { id: string } | { error: 'INVALIDE' | 'EXPIRE' };
 
 function secret(): string {
@@ -68,4 +70,18 @@ export function verifyDebtorToken(token: string, now: Date = new Date()): { invo
 
 export function debtorLink(invoiceId: string, now: Date = new Date()): string {
   return `${baseUrl()}/d/${signDebtorToken(invoiceId, now)}`;
+}
+
+/** Lien de téléchargement du dossier pour le commissaire de justice, limité à une procédure et à 30 jours. */
+export function signDossierToken(procedureId: string, now: Date = new Date()): string {
+  return signFor('dossier-commissaire', procedureId, DOSSIER_VALIDITY_MS, now);
+}
+
+export function verifyDossierToken(token: string, now: Date = new Date()): { procedureId: string } | { error: 'INVALIDE' | 'EXPIRE' } {
+  const r = verifyFor('dossier-commissaire', token, now);
+  return 'id' in r ? { procedureId: r.id } : r;
+}
+
+export function dossierLink(procedureId: string, now: Date = new Date()): string {
+  return `${baseUrl()}/k/${signDossierToken(procedureId, now)}`;
 }

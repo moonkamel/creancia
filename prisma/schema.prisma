@@ -347,21 +347,23 @@ enum ProcedureStatus {
 }
 
 model Procedure {
-  id             String           @id @default(cuid())
-  organisationId String
-  organisation   Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  invoiceId      String
-  invoice        Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  type           String
-  bailiffId      String
-  bailiff        Bailiff          @relation(fields: [bailiffId], references: [id])
-  status         ProcedureStatus
-  archivePath    String
-  summaryPath    String
-  sentAt         DateTime
-  sentBy         String
-  closedAt       DateTime?
-  events         ProcedureEvent[]
+  id              String           @id @default(cuid())
+  organisationId  String
+  organisation    Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId       String
+  invoice         Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  type            String
+  bailiffId       String
+  bailiff         Bailiff          @relation(fields: [bailiffId], references: [id])
+  status          ProcedureStatus
+  archivePath     String
+  summaryPath     String
+  sentAt          DateTime
+  sentBy          String
+  /// Dernier envoi réussi de l'e-mail au commissaire (vide : à renvoyer).
+  bailiffMailedAt DateTime?
+  closedAt        DateTime?
+  events          ProcedureEvent[]
 }
 
 model ProcedureEvent {

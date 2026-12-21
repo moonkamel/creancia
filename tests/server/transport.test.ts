@@ -50,3 +50,28 @@ describe('getTransport', () => {
     expect(() => getTransport()).toThrow(/BREVO_API_KEY/);
   });
 });
+
+describe('pièces jointes', () => {
+  const withPdf: OutgoingMail = { ...mail, attachments: [{ name: 'fiche.pdf', content: Buffer.from('%PDF-1.7') }] };
+
+  it('Brevo reçoit la pièce en base64', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ messageId: '<x>' }), { status: 201 }));
+    await brevoTransport('k', 'relances@creancia.fr', fetchImpl).send(withPdf);
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).attachment).toEqual([{ name: 'fiche.pdf', content: Buffer.from('%PDF-1.7').toString('base64') }]);
+  });
+
+  it('sans pièce jointe, pas de champ attachment', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ messageId: '<x>' }), { status: 201 }));
+    await brevoTransport('k', 'relances@creancia.fr', fetchImpl).send(mail);
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('attachment');
+  });
+
+  it('le transport fichier garde le nom et la taille, pas le contenu', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'mails-'));
+    await fileTransport(dir).send(withPdf);
+    const saved = JSON.parse(readFileSync(path.join(dir, readdirSync(dir)[0]), 'utf8'));
+    expect(saved.attachments).toEqual([{ name: 'fiche.pdf', size: 8 }]);
+  });
+});

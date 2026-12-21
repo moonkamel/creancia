@@ -9,6 +9,7 @@ export interface OutgoingMail {
   subject: string;
   text: string;
   html: string;
+  attachments?: Array<{ name: string; content: Buffer }>;
 }
 
 export interface MailTransport {
@@ -21,7 +22,9 @@ export function fileTransport(dir: string): MailTransport {
     async send(m) {
       const id = randomUUID();
       mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, `${Date.now()}-${id}.json`), JSON.stringify(m, null, 2));
+      // Pièces jointes : noms et tailles seulement.
+      const record = { ...m, attachments: m.attachments?.map((a) => ({ name: a.name, size: a.content.length })) };
+      writeFileSync(path.join(dir, `${Date.now()}-${id}.json`), JSON.stringify(record, null, 2));
       if (process.env.NODE_ENV === 'development') console.info(`[mail] ${m.subject} → ${m.to}\n${m.text}`);
       return { id };
     },
@@ -41,6 +44,9 @@ export function brevoTransport(apiKey: string, fromEmail: string, fetchImpl: typ
           subject: m.subject,
           textContent: m.text,
           htmlContent: m.html,
+          ...(m.attachments?.length
+            ? { attachment: m.attachments.map((a) => ({ name: a.name, content: a.content.toString('base64') })) }
+            : {}),
         }),
       });
       if (!res.ok) throw new Error(`Brevo a refusé l'envoi (HTTP ${res.status})`);
