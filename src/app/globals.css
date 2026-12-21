@@ -56,3 +56,4 @@ textarea { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px so
 .debtor details[open] summary { margin-bottom: 10px; }
 .debtor .transfer dd { overflow-wrap: anywhere; }
 .installments { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.grow { flex: 1 1 200px; min-width: 0; }

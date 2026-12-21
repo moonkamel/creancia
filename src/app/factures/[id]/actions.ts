@@ -6,6 +6,7 @@ import { isValidISODate, todayParis } from '@/domain/dates';
 import type { ProofType } from '@/domain/proof';
 import { prisma } from '@/server/db';
 import { recordAudit } from '@/server/audit';
+import { decidePlan, resolveDispute } from '@/server/debtor/company';
 import { addPayment } from '@/server/repos/invoices';
 import { approveMessage, refuseMessage, setPaused } from '@/server/reminders/decisions';
 import { requireOrganisation } from '@/server/session';
@@ -88,5 +89,21 @@ export async function decideMessageAction(messageId: string, decision: 'approve'
   if (decision === 'approve') await approveMessage(messageId, user.email, todayParis());
   else await refuseMessage(messageId, user.email);
   revalidatePath(`/factures/${message.invoiceId}`);
+  revalidatePath('/');
+}
+
+export async function decidePlanAction(planId: string, decision: 'accept' | 'refuse'): Promise<void> {
+  const { user, organisation } = await requireOrganisation();
+  await decidePlan(organisation.id, planId, decision, user.email);
+  const plan = await prisma.paymentPlan.findFirst({ where: { id: planId, organisationId: organisation.id }, select: { invoiceId: true } });
+  if (plan) revalidatePath(`/factures/${plan.invoiceId}`);
+  revalidatePath('/');
+}
+
+export async function resolveDisputeAction(disputeId: string): Promise<void> {
+  const { user, organisation } = await requireOrganisation();
+  await resolveDispute(organisation.id, disputeId, user.email);
+  const dispute = await prisma.dispute.findFirst({ where: { id: disputeId, organisationId: organisation.id }, select: { invoiceId: true } });
+  if (dispute) revalidatePath(`/factures/${dispute.invoiceId}`);
   revalidatePath('/');
 }

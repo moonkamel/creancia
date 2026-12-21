@@ -63,6 +63,25 @@ export default async function Home() {
           </ul>
         </div>
       )}
+      {(r.plansToReview.length > 0 || r.openDisputes.length > 0) && (
+        <div className="card stack" data-testid="a-traiter">
+          <h2>À traiter</h2>
+          <ul className="invoice-list">
+            {r.plansToReview.map((p) => (
+              <li key={p.planId}>
+                <Link href={`/factures/${p.invoiceId}`}>{p.clientName} · {p.number}</Link>{' '}
+                <span className="muted">Échéancier proposé : à accepter ou refuser</span>
+              </li>
+            ))}
+            {r.openDisputes.map((d) => (
+              <li key={d.disputeId}>
+                <Link href={`/factures/${d.invoiceId}`}>{d.clientName} · {d.number}</Link>{' '}
+                <span className="muted">Litige signalé : {d.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {r.missingEmail > 0 && (
         <p className="callout">{r.missingEmail} facture{r.missingEmail > 1 ? 's' : ''} en retard sans e-mail client : ouvrez-les pour l&apos;ajouter.</p>
       )}

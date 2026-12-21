@@ -14,6 +14,9 @@ import { confirmOrganisationCommercantAction } from '../../entreprise/actions';
 import { setContestedAction } from './actions';
 import { PaymentForm, ProofForm } from './Forms';
 import { Reminders } from './Reminders';
+import { ClientSpaceLink, DisputeCard, PlanCard } from './DebtorBlocks';
+import { allocate } from '@/server/debtor/view';
+import { debtorLink } from '@/server/tokens';
 import { getReminderStatus } from '@/server/reminders/status';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +39,11 @@ export default async function FacturePage({ params }: { params: Promise<{ id: st
   const legalNote = PROCEDURE_LEGAL_NOTES[view.routing.procedure];
   const reminders = await getReminderStatus(organisation.id, id, asOf);
   const invoiceRow = await prisma.invoice.findUniqueOrThrow({ where: { id }, select: { remindersPaused: true } });
+  const [dispute, plan] = await Promise.all([
+    prisma.dispute.findFirst({ where: { invoiceId: id, status: 'OUVERT' }, orderBy: { createdAt: 'desc' }, include: { pieces: true } }),
+    prisma.paymentPlan.findFirst({ where: { invoiceId: id }, orderBy: { proposedAt: 'desc' }, include: { installments: true } }),
+  ]);
+  const paidSincePlan = plan ? view.amountTtc - view.outstanding - plan.paidAtStart : 0;
 
   return (
     <section className="stack">
@@ -104,6 +112,13 @@ export default async function FacturePage({ params }: { params: Promise<{ id: st
         </button>
       </div>
 
+      {dispute && (
+        <DisputeCard d={{ id: dispute.id, reason: dispute.reason, comment: dispute.comment, createdAt: dispute.createdAt, pieces: dispute.pieces.map((p) => p.originalName) }} />
+      )}
+      {plan && (
+        <PlanCard p={{ id: plan.id, status: plan.status, proposedAt: plan.proposedAt, installments: allocate(plan.installments, plan.status === 'ACCEPTE' || plan.status === 'TERMINE' ? paidSincePlan : 0) }} />
+      )}
+
       <Reminders
         status={reminders}
         invoiceId={view.id}
@@ -135,11 +150,15 @@ export default async function FacturePage({ params }: { params: Promise<{ id: st
         </div>
       )}
 
-      <form action={setContestedAction.bind(null, view.id, !view.contested)}>
-        <button type="submit" className="secondary">
-          {view.contested ? 'Lever la contestation' : 'Marquer comme contestée'}
-        </button>
-      </form>
+      {view.outstanding > 0 && <ClientSpaceLink url={debtorLink(view.id)} />}
+
+      {!dispute && (
+        <form action={setContestedAction.bind(null, view.id, !view.contested)}>
+          <button type="submit" className="secondary">
+            {view.contested ? 'Lever la contestation' : 'Marquer comme contestée'}
+          </button>
+        </form>
+      )}
     </section>
   );
 }

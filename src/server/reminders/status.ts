@@ -1,3 +1,4 @@
+import { DISPUTE_LABELS } from '@/domain/dispute';
 import { addDays } from '@/domain/dates';
 import type { BlockReason } from '@/domain/reminder-rules';
 import { MIN_GAP_DAYS, STEP_ORDER, type StepKind } from '@/domain/scenario';
@@ -48,8 +49,24 @@ export async function getReminderDashboard(orgId: string, today: ISODate) {
   const missingEmail = open.filter(
     (i) => i.amountTtc > i.payments.reduce((s, p) => s + p.amount, 0) && !i.client.email?.trim(),
   ).length;
+  const [plans, disputes] = await Promise.all([
+    prisma.paymentPlan.findMany({
+      where: { organisationId: orgId, status: 'EN_ATTENTE' },
+      include: { invoice: { include: { client: true } } },
+      orderBy: { proposedAt: 'asc' },
+    }),
+    prisma.dispute.findMany({
+      where: { organisationId: orgId, status: 'OUVERT' },
+      include: { invoice: { include: { client: true } } },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ]);
   return {
     active: !!scenario?.activatedAt,
+    plansToReview: plans.map((p) => ({ planId: p.id, invoiceId: p.invoiceId, clientName: p.invoice.client.name, number: p.invoice.number })),
+    openDisputes: disputes.map((d) => ({
+      disputeId: d.id, invoiceId: d.invoiceId, clientName: d.invoice.client.name, number: d.invoice.number, reason: DISPUTE_LABELS[d.reason],
+    })),
     toValidate: waiting.map((m) => ({
       messageId: m.id,
       invoiceId: m.invoiceId,

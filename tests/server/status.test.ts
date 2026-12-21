@@ -1,0 +1,32 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { prisma } from '@/server/db';
+import { getReminderDashboard } from '@/server/reminders/status';
+import { createOrg, resetDb } from '../helpers/db';
+
+async function orgWithItems(siren: string, number: string) {
+  const org = await createOrg({ siren });
+  const client = await prisma.client.create({ data: { organisationId: org.id, name: `Client ${number}`, commercant: 'OUI', email: 'c@x.fr' } });
+  const inv = (n: string) =>
+    prisma.invoice.create({ data: { organisationId: org.id, clientId: client.id, number: n, issueDate: '2026-09-01', dueDate: '2026-10-01', amountTtc: 90000 } });
+  const a = await inv(`${number}-A`);
+  const b = await inv(`${number}-B`);
+  const plan = await prisma.paymentPlan.create({ data: { organisationId: org.id, invoiceId: a.id, status: 'EN_ATTENTE', total: 90000, paidAtStart: 0 } });
+  await prisma.paymentPlan.create({ data: { organisationId: org.id, invoiceId: b.id, status: 'REFUSE', total: 90000, paidAtStart: 0 } });
+  const dispute = await prisma.dispute.create({ data: { organisationId: org.id, invoiceId: b.id, reason: 'DEJA_PAYE', comment: 'Payé le 3/10' } });
+  await prisma.dispute.create({ data: { organisationId: org.id, invoiceId: a.id, reason: 'AUTRE', comment: 'x', status: 'RESOLU' } });
+  return { org, plan, dispute, a, b };
+}
+
+beforeEach(async () => {
+  await resetDb();
+});
+
+describe('getReminderDashboard', () => {
+  it("échéanciers à examiner et litiges ouverts de l'entreprise seulement", async () => {
+    const mine = await orgWithItems('732829320', 'F');
+    await orgWithItems('552100554', 'G');
+    const r = await getReminderDashboard(mine.org.id, '2026-11-15');
+    expect(r.plansToReview).toEqual([{ planId: mine.plan.id, invoiceId: mine.a.id, clientName: 'Client F', number: 'F-A' }]);
+    expect(r.openDisputes).toEqual([{ disputeId: mine.dispute.id, invoiceId: mine.b.id, clientName: 'Client F', number: 'F-B', reason: 'Déjà payé' }]);
+  });
+});
