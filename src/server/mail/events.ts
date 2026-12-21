@@ -1,0 +1,80 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { recordAudit } from '@/server/audit';
+import { prisma } from '@/server/db';
+import { SIGN_OFF, appUrl, send } from '@/server/debtor/notify';
+import { getTransport, type MailTransport } from '@/server/mail/transport';
+
+export interface MailEvent {
+  event: string;
+  messageId: string;
+  email: string;
+  date: Date;
+}
+
+export type MailEventOutcome = 'REMIS' | 'REJETE' | 'DEJA_VU' | 'IGNORE';
+
+const BOUNCES = ['hard_bounce', 'invalid_email', 'blocked'];
+
+/**
+ * Remise ou rejet d'une relance, signalé par le prestataire d'e-mail.
+ * [choix Claude, à valider par le juriste] la remise d'une relance qui cite la facture vaut preuve de réception.
+ */
+export async function recordMailEvent(e: MailEvent, transport?: MailTransport): Promise<MailEventOutcome> {
+  const isDelivery = e.event === 'delivered';
+  if (!isDelivery && !BOUNCES.includes(e.event)) return 'IGNORE';
+  if (!e.messageId) return 'IGNORE';
+  const msg = await prisma.message.findFirst({
+    where: { providerId: e.messageId, status: 'ENVOYE' },
+    include: { invoice: { include: { client: true } } },
+  });
+  if (!msg) return 'IGNORE';
+
+  if (isDelivery) {
+    // updateMany conditionnel : un événement rejoué, même en parallèle, n'est compté qu'une fois.
+    const first = await prisma.message.updateMany({ where: { id: msg.id, deliveredAt: null }, data: { deliveredAt: e.date } });
+    if (first.count === 0) return 'DEJA_VU';
+    const exists = await prisma.proofPiece.findFirst({ where: { invoiceId: msg.invoiceId, type: 'PREUVE_RECEPTION', source: 'EMAIL_REMIS' } });
+    if (!exists) {
+      const dir = path.join(process.env.UPLOAD_DIR ?? './uploads', msg.organisationId);
+      await mkdir(dir, { recursive: true });
+      const filePath = path.join(dir, `remise-${msg.id}.txt`);
+      await writeFile(
+        filePath,
+        [
+          `Destinataire : ${e.email || msg.invoice.client.email || ''}`,
+          `Objet : ${msg.subject}`,
+          `Remis le : ${e.date.toISOString()}`,
+          `Identifiant du message : ${e.messageId}`,
+          'Source : accusé de remise du prestataire d’envoi (Brevo).',
+        ].join('\n') + '\n',
+      );
+      await prisma.proofPiece.create({
+        data: {
+          invoiceId: msg.invoiceId,
+          type: 'PREUVE_RECEPTION',
+          filePath,
+          originalName: `remise-${msg.invoice.number}.txt`.replace(/[^A-Za-z0-9._-]/g, '_'),
+          source: 'EMAIL_REMIS',
+        },
+      });
+    }
+    await recordAudit(msg.organisationId, 'brevo', 'email.remis', { messageId: msg.id, invoiceId: msg.invoiceId });
+    return 'REMIS';
+  }
+
+  const first = await prisma.message.updateMany({ where: { id: msg.id, bouncedAt: null }, data: { bouncedAt: e.date } });
+  if (first.count === 0) return 'DEJA_VU';
+  await recordAudit(msg.organisationId, 'brevo', 'email.rejete', { messageId: msg.id, evenement: e.event, email: e.email });
+  const boss = await prisma.user.findFirst({ where: { organisationId: msg.organisationId }, orderBy: { email: 'asc' } });
+  const address = e.email || msg.invoice.client.email || '';
+  if (boss) {
+    await send(transport ?? getTransport(), boss.email, 'Créancia', `Relance non reçue par ${msg.invoice.client.name}`, [
+      'Bonjour,',
+      `L'adresse ${address} de ${msg.invoice.client.name} ne reçoit pas vos relances : corrigez-la sur la fiche client.`,
+      `Voir le client : ${appUrl(`/clients/${msg.invoice.clientId}`)}`,
+      SIGN_OFF,
+    ]);
+  }
+  return 'REJETE';
+}
