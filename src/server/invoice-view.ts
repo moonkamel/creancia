@@ -1,3 +1,4 @@
+import { averageDelayToTitle, recoveryRate } from '@/domain/metrics';
 import { daysBetween, addDays } from '@/domain/dates';
 import { computeLateCharges, MissingRateError, type LateCharges } from '@/domain/penalties';
 import { assessProof, type ProofAssessment } from '@/domain/proof';
@@ -41,6 +42,10 @@ export interface DashboardView {
   toCollect: Cents;
   overdue: Cents;
   dsoDays: number | null;
+  /** Part encaissée des factures échues de 1 à 6 mois. */
+  recoveryRatePct: number | null;
+  /** Délai moyen entre l'échéance et le titre exécutoire. */
+  delayToTitleDays: number | null;
   counts: Record<InvoiceStage, number>;
   invoices: InvoiceView[];
 }
@@ -161,5 +166,15 @@ export async function getDashboard(orgId: string, asOf: ISODate): Promise<Dashbo
   }
   const dsoDays = weight === 0 ? null : Math.round(weighted / weight);
 
-  return { toCollect, overdue, dsoDays, counts, invoices };
+  const recoveryRatePct = recoveryRate(
+    rows.map((r) => ({ amountTtc: r.amountTtc, dueDate: r.dueDate, payments: r.payments })),
+    asOf,
+  );
+  const titles = await prisma.procedureEvent.findMany({
+    where: { status: 'TITRE_OBTENU', procedure: { organisationId: orgId } },
+    select: { date: true, procedure: { select: { invoice: { select: { dueDate: true } } } } },
+  });
+  const delayToTitleDays = averageDelayToTitle(titles.map((t) => ({ dueDate: t.procedure.invoice.dueDate, titleOn: t.date })));
+
+  return { toCollect, overdue, dsoDays, recoveryRatePct, delayToTitleDays, counts, invoices };
 }

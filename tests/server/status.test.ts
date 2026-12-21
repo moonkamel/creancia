@@ -30,3 +30,23 @@ describe('getReminderDashboard', () => {
     expect(r.openDisputes).toEqual([{ disputeId: mine.dispute.id, invoiceId: mine.b.id, clientName: 'Client F', number: 'F-B', reason: 'Déjà payé' }]);
   });
 });
+
+describe('prescriptionSoon', () => {
+  it('signale les factures qui seront prescrites dans les 90 jours, hors procédure ouverte et factures soldées', async () => {
+    const org = await createOrg({ siren: '732829320' });
+    const client = await prisma.client.create({ data: { organisationId: org.id, name: 'Vieux client', commercant: 'OUI', email: 'c@x.fr' } });
+    const inv = (number: string, dueDate: string) =>
+      prisma.invoice.create({ data: { organisationId: org.id, clientId: client.id, number, issueDate: '2022-01-01', dueDate, amountTtc: 90000 } });
+    const soon = await inv('P-1', '2022-02-01');
+    await inv('P-2', '2022-06-01');
+    const paid = await inv('P-3', '2022-02-01');
+    await prisma.payment.create({ data: { invoiceId: paid.id, date: '2022-03-01', amount: 90000, source: 'MANUEL' } });
+    const inProcedure = await inv('P-4', '2022-02-01');
+    const bailiff = await prisma.bailiff.upsert({ where: { email: 'prescription@exemple.test' }, update: {}, create: { name: 'Maître Test', office: 'Étude Exemple', email: 'prescription@exemple.test' } });
+    await prisma.procedure.create({
+      data: { organisationId: org.id, invoiceId: inProcedure.id, type: 'L126', bailiffId: bailiff.id, status: 'ENVOYEE', archivePath: 'a', summaryPath: 's', sentAt: new Date(), sentBy: 'x' },
+    });
+    const r = await getReminderDashboard(org.id, '2026-12-21');
+    expect(r.prescriptionSoon).toEqual([{ invoiceId: soon.id, clientName: 'Vieux client', number: 'P-1', prescriptionDate: '2027-02-01' }]);
+  });
+});

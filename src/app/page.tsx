@@ -43,6 +43,16 @@ export default async function Home() {
           <span className="muted">Délai moyen de paiement</span>
           <strong>{d.dsoDays === null ? '—' : `${d.dsoDays} jours`}</strong>
         </div>
+        <div className="card kpi" data-testid="kpi-recovery">
+          <span className="muted">Encaissé (factures échues de 1 à 6 mois)</span>
+          <strong>{d.recoveryRatePct === null ? '—' : `${d.recoveryRatePct} %`}</strong>
+        </div>
+        {d.delayToTitleDays !== null && (
+          <div className="card kpi" data-testid="kpi-title">
+            <span className="muted">Délai moyen jusqu&apos;à l&apos;ordre de payer</span>
+            <strong>{d.delayToTitleDays} j</strong>
+          </div>
+        )}
       </div>
 
       {!r.active && (
@@ -63,7 +73,7 @@ export default async function Home() {
           </ul>
         </div>
       )}
-      {(r.plansToReview.length > 0 || r.openDisputes.length > 0) && (
+      {(r.plansToReview.length > 0 || r.openDisputes.length > 0 || r.prescriptionSoon.length > 0) && (
         <div className="card stack" data-testid="a-traiter">
           <h2>À traiter</h2>
           <ul className="invoice-list">
@@ -77,6 +87,12 @@ export default async function Home() {
               <li key={d.disputeId}>
                 <Link href={`/factures/${d.invoiceId}`}>{d.clientName} · {d.number}</Link>{' '}
                 <span className="muted">Litige signalé : {d.reason}</span>
+              </li>
+            ))}
+            {r.prescriptionSoon.map((p) => (
+              <li key={p.invoiceId} data-testid="prescription">
+                <Link href={`/factures/${p.invoiceId}`}>{p.clientName}, facture {p.number}</Link>{' '}
+                <span className="error">: au-delà du {formatDate(p.prescriptionDate)}, vous ne pourrez plus la réclamer en justice.</span>
               </li>
             ))}
           </ul>

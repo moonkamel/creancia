@@ -1,5 +1,5 @@
 import { DISPUTE_LABELS } from '@/domain/dispute';
-import { addDays } from '@/domain/dates';
+import { addDays, addYears } from '@/domain/dates';
 import type { BlockReason } from '@/domain/reminder-rules';
 import { MIN_GAP_DAYS, STEP_ORDER, type StepKind } from '@/domain/scenario';
 import type { ISODate } from '@/domain/types';
@@ -46,6 +46,19 @@ export async function getReminderDashboard(orgId: string, today: ISODate) {
     where: { organisationId: orgId, contested: false, dueDate: { lt: today } },
     include: { payments: true, client: true },
   });
+  // Prescription : cinq ans après l'échéance (même règle que l'orientation de la facture).
+  const prescriptionCandidates = await prisma.invoice.findMany({
+    where: {
+      organisationId: orgId,
+      dueDate: { gte: addYears(today, -5), lte: addYears(addDays(today, 90), -5) },
+      procedures: { none: { status: { notIn: ['REGLEE', 'ABANDONNEE'] } } },
+    },
+    include: { payments: true, client: true },
+    orderBy: { dueDate: 'asc' },
+  });
+  const prescriptionSoon = prescriptionCandidates
+    .filter((i) => i.amountTtc > i.payments.reduce((s, p) => s + p.amount, 0))
+    .map((i) => ({ invoiceId: i.id, clientName: i.client.name, number: i.number, prescriptionDate: addYears(i.dueDate, 5) }));
   const missingEmail = open.filter(
     (i) => i.amountTtc > i.payments.reduce((s, p) => s + p.amount, 0) && !i.client.email?.trim(),
   ).length;
@@ -76,5 +89,6 @@ export async function getReminderDashboard(orgId: string, today: ISODate) {
       status: m.status,
     })),
     missingEmail,
+    prescriptionSoon,
   };
 }
