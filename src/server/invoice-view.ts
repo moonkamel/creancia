@@ -5,14 +5,16 @@ import { recommendProcedure, type Routing } from '@/domain/routing';
 import type { Cents, ISODate, RatePeriod } from '@/domain/types';
 import { prisma } from '@/server/db';
 import { getRates } from '@/server/repos/rates';
+import type { Prisma } from '@/generated/prisma/client';
 
-export type InvoiceStage = 'A_VENIR' | 'EN_RETARD' | 'LITIGE' | 'PRETE' | 'SOLDEE';
+export type InvoiceStage = 'A_VENIR' | 'EN_RETARD' | 'LITIGE' | 'PRETE' | 'EN_PROCEDURE' | 'SOLDEE';
 
 export const STAGE_LABELS: Record<InvoiceStage, string> = {
   A_VENIR: 'À venir',
   EN_RETARD: 'En retard',
   LITIGE: 'En litige',
   PRETE: 'Prête pour la procédure',
+  EN_PROCEDURE: 'Chez le commissaire de justice',
   SOLDEE: 'Soldée',
 };
 
@@ -43,7 +45,14 @@ export interface DashboardView {
   invoices: InvoiceView[];
 }
 
-const invoiceInclude = { client: true, payments: true, proofPieces: true, organisation: true, _count: { select: { disputes: true } } } as const;
+const invoiceInclude = {
+  client: true,
+  payments: true,
+  proofPieces: true,
+  organisation: true,
+  _count: { select: { disputes: true } },
+  procedures: { where: { status: { notIn: ['REGLEE', 'ABANDONNEE'] } }, select: { id: true }, take: 1 },
+} satisfies Prisma.InvoiceInclude;
 
 type InvoiceRow = NonNullable<Awaited<ReturnType<typeof loadInvoice>>>;
 
@@ -89,6 +98,7 @@ function buildView(inv: InvoiceRow, rates: RatePeriod[], asOf: ISODate): Invoice
 
   let stage: InvoiceStage;
   if (outstanding === 0) stage = 'SOLDEE';
+  else if (inv.procedures.length > 0) stage = 'EN_PROCEDURE';
   else if (inv.contested) stage = 'LITIGE';
   else if (routing.procedure === 'L126' || routing.procedure === 'L125_1') stage = 'PRETE';
   else if (asOf > inv.dueDate) stage = 'EN_RETARD';
@@ -120,7 +130,7 @@ export async function getInvoiceView(orgId: string, invoiceId: string, asOf: ISO
   return buildView(inv, await getRates(), asOf);
 }
 
-const STAGE_ORDER: Record<InvoiceStage, number> = { PRETE: 0, EN_RETARD: 0, LITIGE: 0, A_VENIR: 1, SOLDEE: 2 };
+const STAGE_ORDER: Record<InvoiceStage, number> = { PRETE: 0, EN_RETARD: 0, LITIGE: 0, EN_PROCEDURE: 0, A_VENIR: 1, SOLDEE: 2 };
 
 export async function getDashboard(orgId: string, asOf: ISODate): Promise<DashboardView> {
   const [rows, rates] = await Promise.all([
@@ -131,7 +141,7 @@ export async function getDashboard(orgId: string, asOf: ISODate): Promise<Dashbo
   // Factures ouvertes en retard d'abord (retard décroissant), puis à venir, puis soldées.
   invoices.sort((a, b) => STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage] || a.dueDate.localeCompare(b.dueDate));
 
-  const counts: Record<InvoiceStage, number> = { A_VENIR: 0, EN_RETARD: 0, LITIGE: 0, PRETE: 0, SOLDEE: 0 };
+  const counts: Record<InvoiceStage, number> = { A_VENIR: 0, EN_RETARD: 0, LITIGE: 0, PRETE: 0, EN_PROCEDURE: 0, SOLDEE: 0 };
   for (const v of invoices) counts[v.stage]++;
 
   const toCollect = invoices.reduce((s, v) => s + v.outstanding, 0);

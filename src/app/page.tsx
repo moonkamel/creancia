@@ -12,7 +12,7 @@ import { MESSAGE_STATUS_LABELS } from '@/domain/reminder-rules';
 
 export const dynamic = 'force-dynamic';
 
-const STAGES: InvoiceStage[] = ['A_VENIR', 'EN_RETARD', 'LITIGE', 'PRETE', 'SOLDEE'];
+const STAGES: InvoiceStage[] = ['A_VENIR', 'EN_RETARD', 'LITIGE', 'PRETE', 'EN_PROCEDURE', 'SOLDEE'];
 
 export default async function Home() {
   const { organisation } = await requireOrganisation();

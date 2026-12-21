@@ -30,6 +30,7 @@ button.secondary { background: #fff; color: #1c2430; border: 1px solid #c9ced6; 
 .stage-EN_RETARD { background: #fff1e6; color: #9a3d00; }
 .stage-LITIGE { background: #fde8e8; color: #a11; }
 .stage-PRETE { background: #e7f0ff; color: #1645b8; }
+.stage-EN_PROCEDURE { background: #f1e8ff; color: #5b2a9e; }
 .stage-SOLDEE { background: #e8f6ee; color: #1b6b3a; }
 .invoice-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .invoice-row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px; }

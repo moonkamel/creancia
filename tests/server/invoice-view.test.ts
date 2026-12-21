@@ -98,10 +98,41 @@ describe('tableau de bord', () => {
     await setup();
     const org = await prisma.organisation.findFirstOrThrow();
     const d = await getDashboard(org.id, AS_OF);
-    expect(d.counts).toEqual({ A_VENIR: 1, EN_RETARD: 1, LITIGE: 0, PRETE: 1, SOLDEE: 1 });
+    expect(d.counts).toEqual({ A_VENIR: 1, EN_RETARD: 1, LITIGE: 0, PRETE: 1, EN_PROCEDURE: 0, SOLDEE: 1 });
     expect(d.toCollect).toBe(380_000 + 1_230_000 + 190_050);
     expect(d.overdue).toBe(380_000 + 1_230_000);
     expect(d.dsoDays).toBe(50);
     expect(d.invoices.map((i) => i.number)).toEqual(['B', 'C', 'D', 'A']);
+  });
+});
+
+describe('facture chez le commissaire de justice', () => {
+  beforeEach(resetDb);
+
+  async function withProcedure(status: 'ENVOYEE' | 'ABANDONNEE') {
+    const s = await setup();
+    await prisma.bailiff.deleteMany();
+    const bailiff = await prisma.bailiff.create({ data: { name: 'Maître Alpha', office: 'Étude Alpha', email: 'alpha@exemple.test' } });
+    await prisma.procedure.create({
+      data: {
+        organisationId: s.org.id, invoiceId: s.prete.id, type: 'L126', bailiffId: bailiff.id, status,
+        archivePath: '', summaryPath: '', sentAt: new Date('2026-11-10T09:00:00Z'), sentBy: 'marie@atelier.fr',
+      },
+    });
+    return s;
+  }
+
+  it('compte dans « Chez le commissaire de justice », plus dans « Prête »', async () => {
+    const { org, prete } = await withProcedure('ENVOYEE');
+    expect((await getInvoiceView(org.id, prete.id, AS_OF)).stage).toBe('EN_PROCEDURE');
+    const d = await getDashboard(org.id, AS_OF);
+    expect(d.counts.EN_PROCEDURE).toBe(1);
+    expect(d.counts.PRETE).toBe(0);
+  });
+
+  it('procédure abandonnée : de nouveau « Prête »', async () => {
+    const { org, prete } = await withProcedure('ABANDONNEE');
+    expect((await getInvoiceView(org.id, prete.id, AS_OF)).stage).toBe('PRETE');
+    expect((await getDashboard(org.id, AS_OF)).counts.EN_PROCEDURE).toBe(0);
   });
 });

@@ -18,6 +18,7 @@ import { ClientSpaceLink, DisputeCard, PlanCard } from './DebtorBlocks';
 import { allocate } from '@/server/debtor/view';
 import { debtorLink } from '@/server/tokens';
 import { getReminderStatus } from '@/server/reminders/status';
+import { ProcedureBlock } from './ProcedureBlock';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,10 +34,10 @@ export default async function FacturePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ echeancier?: string }>;
+  searchParams: Promise<{ echeancier?: string; procedure?: string; dossier?: string }>;
 }) {
   const { id } = await params;
-  const { echeancier: planError } = await searchParams;
+  const { echeancier: planError, procedure: procedureError, dossier } = await searchParams;
   const { organisation } = await requireOrganisation();
   const asOf = todayParis();
   const view = await getInvoiceView(organisation.id, id, asOf).catch(() => null);
@@ -50,6 +51,12 @@ export default async function FacturePage({
     prisma.dispute.findFirst({ where: { invoiceId: id, status: 'OUVERT' }, orderBy: { createdAt: 'desc' }, include: { pieces: true } }),
     prisma.paymentPlan.findFirst({ where: { invoiceId: id }, orderBy: { proposedAt: 'desc' }, include: { installments: true } }),
   ]);
+  const procedure = await prisma.procedure.findFirst({
+    where: { invoiceId: id },
+    orderBy: { sentAt: 'desc' },
+    include: { bailiff: true, events: { orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] } },
+  });
+  const procedureOpen = !!procedure && procedure.status !== 'REGLEE' && procedure.status !== 'ABANDONNEE';
   const paidSincePlan = plan ? view.amountTtc - view.outstanding - plan.paidAtStart : 0;
 
   return (
@@ -114,10 +121,32 @@ export default async function FacturePage({
             <p className="muted">La créance se prescrit le {formatDate(view.routing.prescriptionDate)}.</p>
           </details>
         )}
-        <button type="button" disabled title="Bientôt disponible">
-          Préparer le dossier pour le commissaire de justice (bientôt disponible)
-        </button>
+        {view.outstanding > 0 && !procedureOpen && (
+          <Link className="button" href={`/factures/${view.id}/dossier`}>
+            Préparer le dossier pour le commissaire de justice
+          </Link>
+        )}
       </div>
+
+      {dossier === 'envoye' && procedure && (
+        <p role="status" className="callout">Dossier transmis à {procedure.bailiff.name}.</p>
+      )}
+      {procedure && (procedureOpen || procedure.status === 'REGLEE') && (
+        <ProcedureBlock
+          today={asOf}
+          error={procedureError?.slice(0, 200) ?? null}
+          disputeAfter={!!dispute && dispute.createdAt > procedure.sentAt}
+          p={{
+            id: procedure.id,
+            type: procedure.type,
+            status: procedure.status,
+            sentAt: procedure.sentAt,
+            mailed: !!procedure.bailiffMailedAt,
+            bailiff: { name: procedure.bailiff.name, office: procedure.bailiff.office },
+            events: procedure.events.map((e) => ({ id: e.id, status: e.status, date: e.date, note: e.note })),
+          }}
+        />
+      )}
 
       {dispute && (
         <DisputeCard d={{ id: dispute.id, reason: dispute.reason, comment: dispute.comment, createdAt: dispute.createdAt, pieces: dispute.pieces.map((p) => p.originalName) }} />
