@@ -58,3 +58,19 @@ export async function sendStripeSyncAlert(transport: MailTransport, to: string):
   ].join('\n\n');
   await transport.send({ to, fromName: 'Créancia', subject: 'Paiements Stripe non synchronisés : relances suspendues', text, html: textToHtml(text) });
 }
+
+const frDate = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+
+export async function sendCollectiveProcedureAlert(
+  transport: MailTransport, to: string, d: { clientName: string; clientId: string; publishedOn: string; deadline: string },
+): Promise<void> {
+  const base = (process.env.AUTH_URL ?? 'http://localhost:3000').replace(/\/$/, '');
+  const text = [
+    'Bonjour,',
+    `${d.clientName} est en procédure collective : le jugement a été publié le ${frDate(d.publishedOn)}.`,
+    `Les relances à ce client sont arrêtées. Pour être payé, déclarez votre créance au mandataire judiciaire avant le ${frDate(d.deadline)}.`,
+    `Voir le client : ${base}/clients/${d.clientId}`,
+    "L'équipe Créancia",
+  ].join('\n\n');
+  await transport.send({ to, fromName: 'Créancia', subject: `${d.clientName} est en procédure collective`, text, html: textToHtml(text) });
+}

@@ -16,6 +16,7 @@ import { debtorLink } from '@/server/tokens';
 import { checkPlans } from '@/server/debtor/company';
 import { getGateway, type PaymentGateway } from '@/server/payments/gateway';
 import { syncStripe } from '@/server/payments/record';
+import { checkCollectiveProcedures, type BodaccReport } from '@/server/bodacc';
 import { sendApprovalRequest, sendDailyNotice, sendStripeSyncAlert, type NoticeLine } from './notify';
 import {
   blockFor, bossEmail, chargesFor, loadInvoiceState, loadOrgInvoiceStates, outstandingOf, type InvoiceState,
@@ -31,6 +32,8 @@ export interface TickReport {
   plansBroken: number;
   /** Messages dus retenus faute de synchronisation Stripe récente. */
   deferred: number;
+  /** Contrôle hebdomadaire des procédures collectives au BODACC. */
+  bodacc: BodaccReport;
 }
 
 export interface TickOptions {
@@ -40,6 +43,8 @@ export interface TickOptions {
   draft?: DraftFn | null;
   /** Passerelle de paiement ; par défaut celle du serveur (absente sans clé Stripe). */
   gateway?: PaymentGateway | null;
+  /** Accès au BODACC ; par défaut `fetch`, sauf si CREANCIA_BODACC=off (tests). */
+  fetchImpl?: typeof fetch;
 }
 
 const ACTOR = 'creancia';
@@ -362,10 +367,13 @@ export async function runReminderTick(opts: TickOptions): Promise<TickReport> {
   const transport = opts.transport ?? getTransport();
   const draft = opts.draft === undefined ? defaultDraft() : opts.draft;
   const rates = await getRates();
-  const report: TickReport = { planned: 0, awaitingApproval: 0, sent: 0, cancelled: 0, failed: 0, postponed: 0, plansBroken: 0, deferred: 0 };
+  const report: TickReport = { planned: 0, awaitingApproval: 0, sent: 0, cancelled: 0, failed: 0, postponed: 0, plansBroken: 0, deferred: 0, bodacc: { checked: 0, detected: 0, failed: 0 } };
 
   const gateway = opts.gateway === undefined ? getGateway() : opts.gateway;
   if (gateway) await syncStripe(gateway, now, transport);
+  if (opts.fetchImpl || process.env.CREANCIA_BODACC !== 'off') {
+    report.bodacc = await checkCollectiveProcedures(today, now, { fetchImpl: opts.fetchImpl, transport });
+  }
   await sendDue(today, now, transport, rates, report);
   await postponeStale(today, report);
   report.plansBroken = await checkPlans(today, transport);

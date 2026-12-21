@@ -7,10 +7,10 @@ import { DISPUTE_LABELS, type DisputeReasonCode } from '@/domain/dispute';
 
 export { DISPUTE_LABELS, type DisputeReasonCode };
 
-const appUrl = (path: string) => `${(process.env.AUTH_URL ?? 'http://localhost:3000').replace(/\/$/, '')}${path}`;
-const SIGN_OFF = "L'équipe Créancia";
+export const appUrl = (path: string) => `${(process.env.AUTH_URL ?? 'http://localhost:3000').replace(/\/$/, '')}${path}`;
+export const SIGN_OFF = "L'équipe Créancia";
 
-async function send(transport: MailTransport, to: string, fromName: string, subject: string, lines: string[], replyTo?: string) {
+export async function send(transport: MailTransport, to: string, fromName: string, subject: string, lines: string[], replyTo?: string) {
   const text = lines.join('\n\n');
   await transport.send({ to, fromName, replyTo, subject, text, html: textToHtml(text) });
 }
