@@ -32,6 +32,8 @@ if [ ! -f "$RACINE/.env" ]; then
   demander ANTHROPIC_API_KEY "Clé Anthropic (facultative, sans elle aucune IA)" non oui
   demander STRIPE_SECRET_KEY "Clé secrète Stripe (facultative, commencer par sk_test_…)" non oui
   demander STRIPE_WEBHOOK_SECRET "Secret du webhook Stripe (facultatif)" non oui
+  demander BRIDGE_CLIENT_ID "Identifiant client Bridge, pour lire les comptes bancaires (facultatif)" non non
+  demander BRIDGE_CLIENT_SECRET "Secret client Bridge (facultatif)" non oui
   PROVISOIRE="$(mktemp "$RACINE/.env.XXXXXX")"
   cat > "$PROVISOIRE" <<FIN
 DOMAINE='$DOMAINE'
@@ -47,6 +49,10 @@ INSEE_API_KEY='$INSEE_API_KEY'
 ANTHROPIC_API_KEY='$ANTHROPIC_API_KEY'
 STRIPE_SECRET_KEY='$STRIPE_SECRET_KEY'
 STRIPE_WEBHOOK_SECRET='$STRIPE_WEBHOOK_SECRET'
+BRIDGE_CLIENT_ID='$BRIDGE_CLIENT_ID'
+BRIDGE_CLIENT_SECRET='$BRIDGE_CLIENT_SECRET'
+# SMS de relance : mettre « brevo » après avoir acheté des crédits SMS chez Brevo.
+SMS_TRANSPORT=''
 BACKUP_PASSPHRASE='$(openssl rand -hex 32)'
 # Copie hors du serveur (facultative) : destination rclone, par exemple « ovh:creancia-sauvegardes ».
 BACKUP_REMOTE=''

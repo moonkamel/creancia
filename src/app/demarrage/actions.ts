@@ -14,7 +14,7 @@ export async function lookupSirenAction(siren: string): Promise<LookupResult> {
   const clean = siren.replace(/\s/g, '');
   if (!isValidSiren(clean)) return { ok: false, error: 'Ce numéro SIREN ne semble pas valide (9 chiffres).' };
   if (await prisma.organisation.findUnique({ where: { siren: clean } })) {
-    return { ok: false, error: 'Cette entreprise a déjà un compte Créancia.' };
+    return { ok: false, error: "Cette entreprise a déjà un compte Créancia. Demandez à son dirigeant de vous inviter (Réglages, Accès)." };
   }
   return { ok: true, company: await lookupSiren(clean) };
 }

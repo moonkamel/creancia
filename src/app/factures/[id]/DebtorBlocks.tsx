@@ -36,7 +36,7 @@ export interface PlanBlock {
 
 const TONE_CLASS = { ok: 'chip stage-SOLDEE', late: 'chip stage-LITIGE', neutral: 'chip' } as const;
 
-export function DisputeCard({ d }: { d: DisputeBlock }) {
+export function DisputeCard({ d, follow }: { d: DisputeBlock; follow: boolean }) {
   return (
     <div className="card stack" data-testid="litige">
       <h2>Litige signalé par votre client</h2>
@@ -50,14 +50,16 @@ export function DisputeCard({ d }: { d: DisputeBlock }) {
         </ul>
       )}
       <p className="muted">Les relances sont arrêtées. Réglez le différend avec votre client, puis reprenez les relances si la facture reste due.</p>
-      <form action={resolveDisputeAction.bind(null, d.id)}>
-        <Submit>Litige résolu : reprendre les relances</Submit>
-      </form>
+      {follow && (
+        <form action={resolveDisputeAction.bind(null, d.id)}>
+          <Submit>Litige résolu : reprendre les relances</Submit>
+        </form>
+      )}
     </div>
   );
 }
 
-export function PlanCard({ p, error, today }: { p: PlanBlock; error: string | null; today: string }) {
+export function PlanCard({ p, error, today, decide }: { decide: boolean; p: PlanBlock; error: string | null; today: string }) {
   return (
     <div className="card stack" data-testid="echeancier">
       <h2>Échéancier</h2>
@@ -82,7 +84,7 @@ export function PlanCard({ p, error, today }: { p: PlanBlock; error: string | nu
         </p>
       )}
       {p.status === 'EN_ATTENTE' && error && <p role="alert" className="error">{error}</p>}
-      {p.status === 'EN_ATTENTE' && (
+      {decide && p.status === 'EN_ATTENTE' && (
         <div className="row">
           <form action={decidePlanAction.bind(null, p.id, 'accept')}><Submit>Accepter l&apos;échéancier</Submit></form>
           <form action={decidePlanAction.bind(null, p.id, 'refuse')}><Submit className="secondary">Refuser</Submit></form>

@@ -7,7 +7,7 @@ import { PdfDrop } from './PdfDrop';
 export const metadata = { title: 'Importer des factures — Créancia' };
 
 export default async function ImportPage() {
-  const { organisation } = await requireOrganisation();
+  const { organisation } = await requireOrganisation('suivre');
   const address = await ensureInboundAddress(organisation.id);
   return (
     <section className="page">

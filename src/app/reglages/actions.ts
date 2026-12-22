@@ -9,7 +9,14 @@ import { getGateway } from '@/server/payments/gateway';
 import { parseFrenchAmount } from '@/server/import/csv';
 import { chooseBailiff } from '@/server/repos/bailiffs';
 import { SettingsError, updateSettings, type Tone } from '@/server/repos/settings';
-import { requireOrganisation } from '@/server/session';
+import { getBankProvider } from '@/server/bank/bridge';
+import { disconnectBank, startBankConnection } from '@/server/bank/sync';
+import { connectInvoicing, disconnectInvoicing, syncInvoicingOrg } from '@/server/invoicing/sync';
+import { connectLetters, disconnectLetters } from '@/server/letters/letters';
+import { inviteMember, removeMember, revokeInvitation, switchCompany } from '@/server/members';
+import type { MemberRole } from '@/domain/roles';
+import { prisma } from '@/server/db';
+import { requireOrganisation, requireUser } from '@/server/session';
 
 export type SettingsState = { error: string | null; field?: string; ok?: boolean };
 
@@ -69,4 +76,108 @@ export async function renewInboundAddressAction(): Promise<void> {
   await renewInboundAddress(organisation.id);
   await recordAudit(organisation.id, user.email, 'ADRESSE_RECEPTION_CHANGEE', {});
   revalidatePath('/reglages');
+}
+
+export type FormState = { error: string | null; ok?: string };
+
+const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
+async function readInvoicing(orgId: string): Promise<FormState> {
+  const r = await syncInvoicingOrg(orgId, new Date());
+  revalidatePath('/', 'layout');
+  if ('error' in r) return { error: r.error };
+  const parts = [plural(r.created, 'facture ajoutée', 'factures ajoutées'), plural(r.paid, 'règlement reçu', 'règlements reçus')];
+  if (r.skipped) parts.push(`${plural(r.skipped, 'facture illisible', 'factures illisibles')} (montant, dates ou client manquants)`);
+  return { error: null, ok: `Lecture terminée : ${parts.join(', ')}.` };
+}
+
+export async function connectInvoicingAction(_: FormState, formData: FormData): Promise<FormState> {
+  const { user, organisation } = await requireOrganisation('decider');
+  const error = await connectInvoicing(organisation.id, String(formData.get('token') ?? '').trim(), user.email);
+  return error ? { error } : readInvoicing(organisation.id);
+}
+
+export async function syncInvoicingAction(): Promise<FormState> {
+  return readInvoicing((await requireOrganisation('decider')).organisation.id);
+}
+
+export async function disconnectInvoicingAction(): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider');
+  await disconnectInvoicing(organisation.id, user.email);
+  revalidatePath('/reglages');
+}
+
+export async function connectBankAction(): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider');
+  const provider = getBankProvider();
+  if (!provider) redirect('/reglages');
+  let url: string;
+  try {
+    url = await startBankConnection(organisation.id, user.email, provider);
+  } catch (e) {
+    console.error('[banque] connexion :', (e as Error).message);
+    redirect('/reglages?banque=indisponible#banque');
+  }
+  redirect(url);
+}
+
+export async function disconnectBankAction(): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider');
+  const provider = getBankProvider();
+  if (!provider) redirect('/reglages');
+  try {
+    await disconnectBank(organisation.id, user.email, provider);
+  } catch (e) {
+    console.error('[banque] déconnexion :', (e as Error).message);
+    redirect('/reglages?banque=indisponible#banque');
+  }
+  redirect('/reglages?banque=deconnectee#banque');
+}
+
+export async function setSmsAction(enabled: boolean): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider');
+  await prisma.organisation.update({ where: { id: organisation.id }, data: { smsEnabled: enabled } });
+  await recordAudit(organisation.id, user.email, enabled ? 'sms.active' : 'sms.desactive', {});
+  revalidatePath('/reglages');
+}
+
+export async function connectLettersAction(_: FormState, formData: FormData): Promise<FormState> {
+  const { user, organisation } = await requireOrganisation('decider');
+  const error = await connectLetters(organisation.id, String(formData.get('token') ?? '').trim(), user.email);
+  revalidatePath('/reglages');
+  return error ? { error } : { error: null, ok: 'Clé enregistrée.' };
+}
+
+export async function disconnectLettersAction(): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider');
+  await disconnectLetters(organisation.id, user.email);
+  revalidatePath('/reglages');
+}
+
+export async function inviteAction(_: FormState, formData: FormData): Promise<FormState> {
+  const { user, organisation } = await requireOrganisation('decider');
+  const email = String(formData.get('email') ?? '').trim();
+  const error = await inviteMember(organisation.id, { email, role: String(formData.get('role') ?? '') as MemberRole }, user.email);
+  revalidatePath('/reglages');
+  return error ? { error } : { error: null, ok: `Invitation envoyée à ${email}, valable 7 jours.` };
+}
+
+export async function revokeInvitationAction(id: string): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider');
+  await revokeInvitation(organisation.id, id, user.email);
+  revalidatePath('/reglages');
+}
+
+export async function removeMemberAction(userId: string): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider');
+  await removeMember(organisation.id, userId, user.email);
+  revalidatePath('/reglages');
+}
+
+/** Change l'entreprise affichée, parmi celles que la personne peut suivre. */
+export async function switchCompanyAction(orgId: string): Promise<void> {
+  const user = await requireUser();
+  await switchCompany(user.id, orgId);
+  revalidatePath('/', 'layout');
+  redirect('/');
 }

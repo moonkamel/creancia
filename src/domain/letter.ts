@@ -35,6 +35,12 @@ export function parseAddress(name: string, address: string): PostalAddress | nul
   return m ? postalAddress({ name, street: m[1], postalCode: m[2], city: m[3] }) : null;
 }
 
+/** Adapte au papier un modèle écrit pour l'e-mail, sans affirmer de relances qui n'ont pas eu lieu. */
+export function letterBody(body: string, reminded: boolean): string {
+  const text = body.replace(/\bde ce (message|courriel|mail|e-mail)\b/g, 'de cette lettre');
+  return reminded ? text : text.replace(/Nos précédentes relances concernant la facture (.+?) étant restées sans effet/, 'La facture $1 étant restée impayée');
+}
+
 /** Mise en demeure à poster ; une ligne qui commence par « # » est un titre. */
 export function letterLines(c: Omit<ComposeInput, 'kind' | 'debtorLink' | 'aiUsed' | 'onlinePayment' | 'letter'>, to: PostalAddress): string[] {
   const { text } = composeMessage({ ...c, kind: 'MISE_EN_DEMEURE', debtorLink: null, aiUsed: false, onlinePayment: false, letter: true });

@@ -1,4 +1,5 @@
 import { composeMessage, formatEuros, renderTemplate } from '@/domain/compose';
+import { can } from '@/domain/roles';
 import { formatDate } from '@/lib/format';
 import { ensureScenario } from '@/server/repos/scenarios';
 import { requireOrganisation } from '@/server/session';
@@ -7,7 +8,7 @@ import { ActivationForm, StepsForm } from './StepsForm';
 export const dynamic = 'force-dynamic';
 
 export default async function RelancesPage() {
-  const { organisation: org } = await requireOrganisation();
+  const { organisation: org, role } = await requireOrganisation();
   const scenario = await ensureScenario(org.id);
   const vars = { client: 'Dupont BTP', entreprise: org.name, facture: 'F-0001' };
   const sampleCharges = { daysLate: 20, outstanding: 120000, penalties: 816, indemnity: 4000, totalDue: 124816 };
@@ -44,8 +45,10 @@ export default async function RelancesPage() {
         au-delà de {formatEuros(org.approvalThresholdCents)} et toutes les mises en demeure vous sont soumis avant envoi.
       </p>
       </header>
+      <fieldset className="readonly" disabled={!can(role, 'decider')}>
       <ActivationForm active={!!scenario.activatedAt} since={since} hasIban={!!org.iban} />
       <StepsForm steps={steps} />
+      </fieldset>
     </section>
   );
 }

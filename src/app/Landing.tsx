@@ -104,7 +104,7 @@ export function Landing({ today }: { today: ISODate }) {
         <div>
           <h2 id="prix">Gratuit pendant le lancement</h2>
           <p className="lp-amount"><span>Ensuite</span> <strong>29&nbsp;€</strong> <span>HT par mois, toutes fonctions comprises</span></p>
-          <p>Aujourd’hui, vous utilisez toutes les fonctions sans carte bancaire. Vous serez prévenu avant la fin du lancement, et rien ne sera facturé sans votre accord. Les frais du commissaire de justice, s’il intervient, sont à part.</p>
+          <p>Aujourd’hui, vous utilisez toutes les fonctions sans carte bancaire. Vous serez prévenu avant la fin du lancement, et rien ne sera facturé sans votre accord. Les recommandés que vous faites poster et les frais du commissaire de justice, s’il intervient, sont à part.</p>
           <Start />
         </div>
         <ul className="checklist">

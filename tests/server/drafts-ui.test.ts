@@ -11,6 +11,7 @@ const session = { orgId: '' };
 vi.mock('@/server/session', () => ({
   requireOrganisation: async () => ({
     user: { email: 'marie@atelier.fr' },
+    role: 'DIRIGEANT',
     organisation: await (await import('@/server/db')).prisma.organisation.findUniqueOrThrow({ where: { id: session.orgId } }),
   }),
 }));

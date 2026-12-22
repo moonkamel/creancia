@@ -12,6 +12,10 @@ import { countDrafts } from '@/server/invoices/drafts';
 import { listInboundProblems } from '@/server/invoices/inbound';
 import { getReminderDashboard } from '@/server/reminders/status';
 import { getSession, requireOrganisation } from '@/server/session';
+import { can, ROLE_LABELS } from '@/domain/roles';
+import { Submit } from '@/components/Submit';
+import { listTransfers } from '@/server/bank/sync';
+import { switchCompanyAction } from './reglages/actions';
 import { InvoiceList } from './InvoiceList';
 import { Landing } from './Landing';
 
@@ -53,13 +57,14 @@ function Task({ href, icon, tone = '', title, children, testid }: { href: string
   );
 }
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ acces?: string }> }) {
   const asOf = todayParis();
   if (!(await getSession())?.user) return <Landing today={asOf} />;
-  const { organisation } = await requireOrganisation();
-  const [d, r, drafts, problems] = await Promise.all([getDashboard(organisation.id, asOf), getReminderDashboard(organisation.id, asOf), countDrafts(organisation.id), listInboundProblems(organisation.id)]);
+  const { organisation, role, companies } = await requireOrganisation();
+  const [follow, decide] = [can(role, 'suivre'), can(role, 'decider')];
+  const [d, r, drafts, problems, transfers] = await Promise.all([getDashboard(organisation.id, asOf), getReminderDashboard(organisation.id, asOf), countDrafts(organisation.id), listInboundProblems(organisation.id), listTransfers(organisation.id)]);
   const split = moneySplit(d.invoices);
-  const others = drafts + problems.length + r.plansToReview.length + r.openDisputes.length + r.prescriptionSoon.length + r.stoppedByPartialPayment.length;
+  const others = transfers.length + drafts + problems.length + r.plansToReview.length + r.openDisputes.length + r.prescriptionSoon.length + r.stoppedByPartialPayment.length;
   const empty = d.invoices.length === 0;
   const nothingToDo = !empty && r.active && others === 0 && r.toValidate.length === 0 && r.missingEmail === 0;
 
@@ -67,18 +72,34 @@ export default async function Home() {
     <section className="page">
       <header className="row-between">
         <div>
-          <p className="muted">{organisation.name}</p>
+          <p className="muted">{organisation.name}{role !== 'DIRIGEANT' && ` · accès ${ROLE_LABELS[role].toLowerCase()}`}</p>
           <h1>Tableau de bord</h1>
         </div>
-        {!empty && <Link className="button wide-only" href="/import"><Icon name="plus" /> Importer des factures</Link>}
+        {!empty && follow && <Link className="button wide-only" href="/import"><Icon name="plus" /> Importer des factures</Link>}
       </header>
+      {(await searchParams).acces === 'refuse' && <p role="alert" className="error">Votre accès ne permet pas cette action : demandez au dirigeant.</p>}
+      {companies.length > 1 && (
+        <details className="card" data-testid="entreprises">
+          <summary>Changer d&apos;entreprise</summary>
+          <div className="row">
+            {companies.filter((c) => c.id !== organisation.id).map((c) => (
+              <form key={c.id} action={switchCompanyAction.bind(null, c.id)}><Submit className="secondary">{c.name}</Submit></form>
+            ))}
+          </div>
+        </details>
+      )}
 
       {empty && others === 0 ? (
         <div className="card empty">
           <Icon name="file" size={40} />
-          <h2>Ajoutez vos premières factures</h2>
-          <p className="muted">Un PDF, une photo ou un tableau Excel suffit. Aucune relance ne part sans votre accord.</p>
-          <Link className="button" href="/import">Importer des factures</Link>
+          <h2>{follow ? 'Ajoutez vos premières factures' : 'Pas encore de facture'}</h2>
+          {follow ? (
+            <>
+              <p className="muted">Un PDF, une photo ou un tableau Excel suffit. Aucune relance ne part sans votre accord.</p>
+              <Link className="button" href="/import">Importer des factures</Link>
+              {decide && <p className="muted small">Vous utilisez Pennylane ? <Link href="/reglages#facturation">Connectez-le</Link> : vos factures arrivent seules.</p>}
+            </>
+          ) : <p className="muted">Aucune facture n&apos;est encore suivie.</p>}
         </div>
       ) : (
         <div className="hero">
@@ -143,6 +164,11 @@ export default async function Home() {
           )}
           {others > 0 && (
             <ul className="list" data-testid="a-traiter">
+              {transfers.length > 0 && (
+                <Task testid="virements" href="/virements" icon="coins" title={plural(transfers.length, 'virement à confirmer', 'virements à confirmer')}>
+                  De quelle facture s&apos;agit-il ? Les relances concernées attendent votre réponse.
+                </Task>
+              )}
               {r.prescriptionSoon.map((p) => (
                 <Task key={p.invoiceId} testid="prescription" href={`/factures/${p.invoiceId}`} icon="clock" tone="bad" title={`${p.clientName} · ${p.number}`}>
                   Au-delà du {formatDate(p.prescriptionDate)}, vous ne pourrez plus la réclamer en justice.

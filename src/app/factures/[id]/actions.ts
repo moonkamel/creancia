@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { isValidISODate, todayParis } from '@/domain/dates';
 import type { ProofType } from '@/domain/proof';
+import { detachPayment } from '@/server/bank/sync';
 import type { Permission } from '@/domain/roles';
 import { prisma } from '@/server/db';
 import { recordAudit } from '@/server/audit';
@@ -109,6 +110,13 @@ export async function decidePlanAction(planId: string, decision: 'accept' | 'ref
   if (plan) revalidatePath(`/factures/${plan.invoiceId}`);
   revalidatePath('/');
   if (!r.ok && plan) redirect(`/factures/${plan.invoiceId}?echeancier=${encodeURIComponent(r.reason)}`);
+}
+
+export async function detachPaymentAction(invoiceId: string, paymentId: string): Promise<void> {
+  const { user, organisation } = await requireOrganisation('suivre');
+  await detachPayment(organisation.id, paymentId, user.email);
+  revalidatePath(`/factures/${invoiceId}`);
+  revalidatePath('/');
 }
 
 export async function resolveDisputeAction(disputeId: string): Promise<void> {

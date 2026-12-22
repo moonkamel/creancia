@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Factures à vérifier — Créancia' };
 
 export default async function DraftsPage() {
-  const { organisation } = await requireOrganisation();
+  const { organisation } = await requireOrganisation('suivre');
   const [drafts, problems] = await Promise.all([listDrafts(organisation.id), listInboundProblems(organisation.id)]);
   return (
     <section className="page reading">

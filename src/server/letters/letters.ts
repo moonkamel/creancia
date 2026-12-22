@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 import { renderTemplate } from '@/domain/compose';
 import { todayParis } from '@/domain/dates';
-import { letterLines, parseAddress, postalAddress, type PostalAddress } from '@/domain/letter';
+import { letterBody, letterLines, parseAddress, postalAddress, type PostalAddress } from '@/domain/letter';
 import { MissingRateError } from '@/domain/penalties';
 import { BLOCK_LABELS, type BlockReason } from '@/domain/reminder-rules';
 import type { Cents } from '@/domain/types';
@@ -81,9 +81,10 @@ export async function draftLetter(orgId: string, invoiceId: string, now = new Da
   }
   const step = (await ensureScenario(orgId)).steps.find((x) => x.kind === 'MISE_EN_DEMEURE')!;
   const vars = { client: s.client.name, entreprise: org.name, facture: s.number };
+  const reminded = await prisma.message.count({ where: { invoiceId, status: 'ENVOYE', kind: { in: ['CONSTAT', 'RELANCE', 'RELANCE_FERME', 'MISE_EN_DEMEURE'] } } });
   const lines = letterLines(
     {
-      subject: '', body: renderTemplate(step.bodyTemplate, vars), asOf: today, charges, commercialDebtor: s.client.commercant === 'OUI',
+      subject: '', body: letterBody(renderTemplate(step.bodyTemplate, vars), reminded > 0), asOf: today, charges, commercialDebtor: s.client.commercant === 'OUI',
       invoice: { number: s.number, issueDate: s.issueDate, dueDate: s.dueDate, outstanding: outstandingOf(s) },
       org: { name: org.name, siren: org.siren, address: org.address, iban: org.iban, bic: org.bic, signature: org.signature },
     },

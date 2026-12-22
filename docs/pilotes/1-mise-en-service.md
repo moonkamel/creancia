@@ -70,6 +70,12 @@ curl https://api.brevo.com/v3/webhooks -H "api-key: $BREVO_API_KEY" -H "content-
 - Stripe : suivre le README. Commencer avec une clé `sk_test_…`.
 - Commissaires de justice : sur le serveur, remplir `config/commissaires.json` d'après l'exemple, puis `sudo bash deploy/commande.sh commissaires config/commissaires.json`. Pour une créance entre commerçants, le commissaire doit exercer dans le ressort de la cour d'appel **du client débiteur** : prévoir un partenaire par ressort où les pilotes ont des clients. Le champ `office` s'affiche dans la liste : y mettre la ville.
 
+### Connexions facultatives
+Chacune peut attendre. Sans elle, le logiciel fonctionne et le dirigeant note les paiements à la main.
+- **Banque (Bridge)** : demander un devis et un compte d'essai. Le prix n'est pas public : il pèse sur votre abonnement, à obtenir **avant** d'ouvrir cette fonction à tous. Mettre `BRIDGE_CLIENT_ID` et `BRIDGE_CLIENT_SECRET` dans `.env`, et autoriser l'adresse du site comme adresse de retour chez Bridge.
+- **SMS (Brevo)** : acheter des crédits SMS, puis mettre `SMS_TRANSPORT='brevo'` dans `.env`. Les SMS sont à votre charge, 50 par mois et par entreprise au plus.
+- **Pennylane et MySendingBox** : rien à régler sur le serveur. Chaque entreprise colle sa clé dans ses réglages, et paie ses lettres directement.
+
 ## 6. Contrôle
 ```bash
 sudo bash deploy/commande.sh verifier
@@ -86,6 +92,11 @@ La commande ne modifie rien. Aucun point « BLOQUANT » ne doit rester.
 | Payer par carte de test `4242 4242 4242 4242` | Facture soldée, plus aucune relance |
 | Payer par prélèvement SEPA de test | Relances suspendues, puis facture soldée à la confirmation |
 | Signaler un litige depuis l'espace client | Relances arrêtées, dirigeant prévenu |
+| Connecter une banque d'essai Bridge, puis un virement portant le numéro d'une facture | Facture soldée dans l'heure, plus aucune relance |
+| Connecter un compte d'essai Pennylane | Factures et clients repris ; une facture réglée là-bas est soldée ici |
+| Activer les SMS, deux jours après une relance vers votre mobile | Un seul SMS, dont le lien ouvre l'espace du client |
+| Recommandé avec une clé `test_…` | Prix affiché, « Essai, non posté » sur la fiche |
+| Inviter une autre adresse comme comptable | Elle voit les factures, sans aucun bouton d'action |
 | Envoyer un dossier à un commissaire fictif (votre adresse) | E-mail, fiche jointe et archive téléchargeable |
 
 Remettre ensuite les vraies clés Stripe, effacer l'entreprise d'essai, et relancer le contrôle.

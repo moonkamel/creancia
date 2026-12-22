@@ -20,6 +20,6 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 300_000,
-    env: { ...(process.env as Record<string, string>), CREANCIA_ALLOW_FIXED_TODAY: '1', CREANCIA_ALLOW_FILE_MAILER: '1', CREANCIA_TODAY: '2026-11-15', INBOUND_DOMAIN: 'factures.exemple.test', ANTHROPIC_API_KEY: '' },
+    env: { ...(process.env as Record<string, string>), CREANCIA_ALLOW_FIXED_TODAY: '1', CREANCIA_ALLOW_FILE_MAILER: '1', CREANCIA_TODAY: '2026-11-15', INBOUND_DOMAIN: 'factures.exemple.test', ANTHROPIC_API_KEY: '', BRIDGE_CLIENT_ID: 'e2e', BRIDGE_CLIENT_SECRET: 'e2e', SMS_TRANSPORT: 'file' },
   },
 });

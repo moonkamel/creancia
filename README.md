@@ -67,6 +67,26 @@ Le planificateur relit aussi chez Stripe les paiements des 21 derniers jours ava
 
 Les tests n'appellent jamais Stripe (fausse passerelle, webhooks signés localement). Un essai réel en mode test Stripe (compte connecté, paiement par carte de test, réception du webhook) reste à faire hors de cet environnement, où api.stripe.com n'est pas joignable.
 
+## Paiements détectés : banque et logiciel de facturation
+
+Les deux connexions sont en lecture seule et se font depuis **Réglages**.
+
+- **Compte bancaire (Bridge)** : renseigner `BRIDGE_CLIENT_ID` et `BRIDGE_CLIENT_SECRET`, et autoriser le domaine du site comme adresse de retour dans le tableau de bord Bridge. Sans ces clés, la connexion n'est pas proposée. Un virement qui désigne clairement une facture (numéro et montant concordants) est noté tout seul et la relance s'arrête. Dans le doute, le dirigeant choisit sur la page « Virements à confirmer », et les factures concernées attendent sa réponse. Les mouvements sans rapport avec une facture ne sont jamais enregistrés.
+- **Pennylane** : chaque entreprise colle son propre jeton, limité à la lecture des factures clients (`customer_invoices:readonly`) et des clients (`customers:readonly`). Les factures et les règlements sont relus à chaque passage.
+- **Sécurité des relances** : si une source connectée n'a pas été lue depuis 24 heures (48 pour la banque), les relances de l'entreprise attendent et le dirigeant est prévenu.
+- Les jetons sont chiffrés avec une clé tirée de `AUTH_SECRET` : le changer oblige à reconnecter Pennylane et MySendingBox.
+
+## SMS et courrier recommandé
+
+- **SMS** : `SMS_TRANSPORT="brevo"`, avec des crédits SMS chez Brevo. L'entreprise les active dans ses réglages. Un SMS suit une relance restée sans effet, du lundi au vendredi de 10 h à 18 h hors jours fériés, un par semaine et par téléphone, 50 par période de 30 jours et par entreprise.
+- **Recommandé** : chaque entreprise colle sa clé MySendingBox et paie ses lettres chez eux. Le prix est affiché avant l'envoi et rien ne part sans confirmation. Une clé `test_…` ne poste rien. Les preuves de dépôt et de réception rejoignent le dossier. Sans clé, la lettre se télécharge en PDF.
+
+## Accès partagé
+
+Depuis **Réglages → Accès**, le dirigeant invite un collègue (suit les factures, sans décider) ou un comptable (consultation). L'invitation vaut 7 jours et ne sert qu'à l'adresse invitée. Une même personne peut suivre plusieurs entreprises.
+
+Les tests n'appellent jamais Bridge, Pennylane, Brevo ni MySendingBox. Ces connexions suivent leur documentation : un essai avec de vrais comptes reste à faire avant les pilotes.
+
 ## Commissaire de justice et procédures
 
 - **Commissaires partenaires** : la liste est gérée par Créancia, jamais versionnée. Copier `config/commissaires.exemple.json` en `config/commissaires.json` (ignoré par git), le remplir, puis `npm run commissaires -- config/commissaires.json`. Les commissaires absents du fichier sont désactivés. Chaque entreprise choisit le sien dans les réglages, et peut en choisir un autre pour un dossier : entre commerçants, il doit exercer dans le ressort de la cour d'appel du débiteur.

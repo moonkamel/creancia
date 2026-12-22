@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { parseAddress } from '@/domain/letter';
 import type { CommercantStatus } from '@/domain/types';
 import { prisma } from '@/server/db';
 import { recordAudit } from '@/server/audit';
@@ -12,4 +13,16 @@ export async function confirmOrganisationCommercantAction(status: CommercantStat
   await prisma.organisation.update({ where: { id: organisation.id }, data: { commercant: status } });
   await recordAudit(organisation.id, user.email, 'STATUT_ENTREPRISE_CONFIRME', { status });
   revalidatePath('/', 'layout');
+}
+
+export type AddressState = { error: string | null; ok?: boolean };
+
+export async function saveAddressAction(_: AddressState, formData: FormData): Promise<AddressState> {
+  const { user, organisation } = await requireOrganisation('decider');
+  const address = String(formData.get('address') ?? '').replace(/\s+/g, ' ').trim();
+  if (!parseAddress(organisation.name, address)) return { error: 'Écrivez-la ainsi : 12 rue des Lilas, 35000 Rennes.' };
+  await prisma.organisation.update({ where: { id: organisation.id }, data: { address } });
+  await recordAudit(organisation.id, user.email, 'ADRESSE_ENTREPRISE_MODIFIEE', {});
+  revalidatePath('/', 'layout');
+  return { error: null, ok: true };
 }

@@ -59,5 +59,14 @@ Ce document décrit ce que fait le logiciel aujourd'hui et pose une question par
 **13. Fiche de synthèse du dossier.** Elle cite les articles applicables et liste les pièces. Un exemplaire se télécharge depuis la page du dossier.
 *Question :* que manque-t-il à un commissaire de justice pour agir sans vous rappeler ?
 
+**14. SMS de relance.** Deux à six jours après une relance par e-mail restée sans effet, un SMS nomme l'entreprise et la facture, avec un lien vers l'espace du client. Du lundi au vendredi, de 10 h à 18 h, hors jours fériés, un par semaine au plus. Il s'agit du mobile professionnel que l'entreprise a saisi.
+*Question :* ce rythme et ce contenu conviennent-ils ? Que faire si le numéro est personnel ?
+
+**15. Mise en demeure en recommandé.** Le dirigeant relit la lettre, voit le prix et confirme. Un prestataire l'imprime et la poste ; la preuve de dépôt et l'avis de réception rejoignent le dossier. Un pli non réclamé est signalé comme retourné.
+*Questions :* le texte de la lettre suffit-il, sans signature manuscrite ? Un pli refusé ou non réclamé vaut-il mise en demeure ?
+
+**16. Virements reconnus automatiquement.** Un virement est affecté seul à une facture quand son libellé et son montant la désignent sans ambiguïté. Le dirigeant peut l'annuler.
+*Question :* faut-il une règle particulière quand le client a plusieurs factures en retard (imputation des paiements, art. 1342-10 du code civil) ?
+
 ## D. Documents à rédiger
 Conditions générales d'utilisation, contrat de sous-traitance des données (art. 28 du RGPD), politique de confidentialité, information des débiteurs, mentions légales. Le logiciel n'affiche aujourd'hui aucune de ces pages.

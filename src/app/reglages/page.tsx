@@ -7,6 +7,7 @@ import { listActiveBailiffs } from '@/server/repos/bailiffs';
 import { Section } from '@/components/Section';
 import { Submit } from '@/components/Submit';
 import { chooseBailiffAction, connectStripeAction, renewInboundAddressAction } from './actions';
+import { Access, Bank, Invoicing, Letters, Sms } from './Connections';
 import { SettingsForm } from './SettingsForm';
 
 export const dynamic = 'force-dynamic';
@@ -68,9 +69,9 @@ async function BailiffChoice({ current, saved, unknown }: { current: string | nu
   );
 }
 
-export default async function ReglagesPage({ searchParams }: { searchParams: Promise<{ stripe?: string; commissaire?: string }> }) {
-  const { organisation: o } = await requireOrganisation();
-  const { stripe, commissaire } = await searchParams;
+export default async function ReglagesPage({ searchParams }: { searchParams: Promise<{ stripe?: string; commissaire?: string; banque?: string }> }) {
+  const { organisation: o, user } = await requireOrganisation('decider');
+  const { stripe, commissaire, banque } = await searchParams;
   const address = await ensureInboundAddress(o.id);
   return (
     <section className="page">
@@ -95,12 +96,17 @@ export default async function ReglagesPage({ searchParams }: { searchParams: Pro
           </form>
         </Section>
       )}
+      <Section id="facturation" title="Logiciel de facturation"><Invoicing orgId={o.id} /></Section>
+      <Section id="banque" title="Compte bancaire"><Bank orgId={o.id} notice={banque} /></Section>
       <Section title="Paiement en ligne">
         <OnlinePayment orgId={o.id} accountId={o.stripeAccountId} enabled={o.stripeChargesEnabled} back={stripe === 'retour'} />
       </Section>
+      <Section title="SMS de relance"><Sms org={o} /></Section>
+      <Section id="courrier" title="Courrier recommandé"><Letters org={o} /></Section>
       <Section title="Commissaire de justice">
         <BailiffChoice current={o.bailiffId} saved={commissaire === 'ok'} unknown={commissaire === 'inconnu'} />
       </Section>
+      <Section id="acces" title="Accès"><Access orgId={o.id} userId={user.id} /></Section>
     </section>
   );
 }

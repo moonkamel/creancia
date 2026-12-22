@@ -13,7 +13,7 @@ export const metadata = { title: 'Vérifier une facture — Créancia' };
 
 export default async function VerifyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { organisation } = await requireOrganisation();
+  const { organisation } = await requireOrganisation('suivre');
   const draft = await getDraft(organisation.id, id);
   if (!draft) notFound();
   if (draft.status === 'CONFIRMEE' && draft.invoiceId) redirect(`/factures/${draft.invoiceId}`);

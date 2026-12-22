@@ -182,6 +182,15 @@ export async function dismissTransfer(orgId: string, txId: string, actor: string
   await recordAudit(orgId, actor, 'banque.ecarte', { virement: txId });
 }
 
+/** Paiement rattaché à tort : il est retiré de la facture et son virement ne sera plus proposé. */
+export async function detachPayment(orgId: string, paymentId: string, actor: string): Promise<void> {
+  const p = await prisma.payment.findFirst({ where: { id: paymentId, source: 'BANQUE', invoice: { organisationId: orgId } } });
+  if (!p) return;
+  await withInvoiceLock(p.invoiceId, () => prisma.payment.deleteMany({ where: { id: p.id } }));
+  if (p.bankTransactionId && !(await prisma.payment.count({ where: { bankTransactionId: p.bankTransactionId } }))) await close(p.bankTransactionId, 'IGNORE', actor);
+  await recordAudit(orgId, actor, 'banque.paiement_retire', { invoiceId: p.invoiceId, virement: p.bankTransactionId, montant: p.amount });
+}
+
 /** Virements à confirmer, avec le reste à rattacher et les factures encore dues. */
 export async function listTransfers(orgId: string) {
   const rows = await prisma.bankTransaction.findMany({

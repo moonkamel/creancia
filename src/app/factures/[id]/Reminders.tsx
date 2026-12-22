@@ -1,5 +1,9 @@
 import { BLOCK_LABELS, MESSAGE_STATUS_LABELS } from '@/domain/reminder-rules';
+import { todayParis } from '@/domain/dates';
+import { displayPhone } from '@/domain/phone';
 import { STEP_LABELS } from '@/domain/scenario';
+import Link from 'next/link';
+import type { SmsMessage } from '@/generated/prisma/client';
 import { formatDate } from '@/lib/format';
 import type { getReminderStatus } from '@/server/reminders/status';
 import { Submit } from '@/components/Submit';
@@ -10,16 +14,19 @@ const CHIP: Partial<Record<string, string>> = { ENVOYE: ' stage-SOLDEE', A_VALID
 
 type Status = Awaited<ReturnType<typeof getReminderStatus>>;
 
-export function Reminders({ status, invoiceId, clientId, paused, open }: { status: Status; invoiceId: string; clientId: string; paused: boolean; open: boolean }) {
+export function Reminders({ status, invoiceId, clientId, paused, open, follow, decide, sms }: { follow: boolean; decide: boolean; sms: SmsMessage[]; status: Status; invoiceId: string; clientId: string; paused: boolean; open: boolean }) {
   return (
     <div className="card stack" data-testid="relances">
       <h2>Relances</h2>
       {status.block ? (
-        <p className="callout">{BLOCK_LABELS[status.block]}</p>
+        <p className="callout">
+          {BLOCK_LABELS[status.block]}
+          {status.block === 'VIREMENT_A_CONFIRMER' && follow && <>. <Link href="/virements">Répondre</Link></>}
+        </p>
       ) : status.next ? (
         <p>Prochaine relance : {STEP_LABELS[status.next.kind].toLowerCase()}, le {formatDate(status.next.plannedFor)} au plus tôt.</p>
       ) : null}
-      {status.block === 'SANS_EMAIL' && <ClientEmailForm clientId={clientId} />}
+      {follow && status.block === 'SANS_EMAIL' && <ClientEmailForm clientId={clientId} />}
       {status.messages.length > 0 && (
         <ul className="messages">
           {status.messages.map((m) => (
@@ -34,20 +41,34 @@ export function Reminders({ status, invoiceId, clientId, paused, open }: { statu
                 <summary>{m.subject}</summary>
                 <pre className="message-text">{m.text || m.body}</pre>
               </details>
-              {(m.status === 'A_VALIDER' || m.status === 'REPORTE') && (
+              {follow && (m.status === 'A_VALIDER' || m.status === 'REPORTE') && (
                 <div className="row">
-                  <form action={decideMessageAction.bind(null, m.id, 'approve')}><Submit>Approuver l&apos;envoi</Submit></form>
+                  {decide && <form action={decideMessageAction.bind(null, m.id, 'approve')}><Submit>Approuver l&apos;envoi</Submit></form>}
                   <form action={decideMessageAction.bind(null, m.id, 'refuse')}><Submit className="secondary">Ne pas envoyer</Submit></form>
                 </div>
               )}
-              {m.status === 'ECHEC' && (
+              {decide && m.status === 'ECHEC' && (
                 <form action={decideMessageAction.bind(null, m.id, 'approve')}><Submit className="secondary">Renvoyer</Submit></form>
               )}
             </li>
           ))}
         </ul>
       )}
-      {open && (
+      {sms.length > 0 && (
+        <ul className="messages" data-testid="sms">
+          {sms.map((m) => (
+            <li key={m.id}>
+              <span className="row">
+                <strong>SMS</strong> <span className={`chip${m.status === 'ENVOYE' ? ' stage-SOLDEE' : ' stage-LITIGE'}`}>{m.status === 'ENVOYE' ? 'Envoyé' : 'Non confirmé'}</span>{' '}
+                <span className="muted">au {displayPhone(m.phone)}, le {formatDate(todayParis(m.createdAt))}</span>
+              </span>
+              {m.error && <span className="error">{m.error}</span>}
+              <details><summary>Lire le SMS</summary><p className="message-text">{m.text.replace(/\/s\/\S+$/, '/s/…')}</p></details>
+            </li>
+          ))}
+        </ul>
+      )}
+      {follow && open && (
         <form action={setPausedAction.bind(null, invoiceId, !(paused || status.block === 'PAIEMENT_RECU'))}>
           <Submit className="secondary">
             {paused || status.block === 'PAIEMENT_RECU' ? 'Reprendre les relances' : 'Mettre les relances en pause'}

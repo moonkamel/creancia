@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { parseAddress, postalAddress } from '@/domain/letter';
+import { letterBody, parseAddress, postalAddress } from '@/domain/letter';
 import { prisma } from '@/server/db';
 import { connectLetters, draftLetter, followLetters, letterStatus, sendLetter } from '@/server/letters/letters';
 import { LetterRefusedError, mysendingbox, type LetterProvider, type LetterState } from '@/server/letters/mysendingbox';
@@ -55,6 +55,11 @@ describe('adresses', () => {
 });
 
 describe('mise en demeure à poster', () => {
+  it('ne cite des relances que si elles sont parties', () => {
+    const body = 'Nos précédentes relances concernant la facture F-1 étant restées sans effet, payez.';
+    expect(letterBody(body, true)).toBe(body);
+    expect(letterBody(body, false)).toBe('La facture F-1 étant restée impayée, payez.');
+  });
   it('dit le montant, le texte légal et où payer, sans lien', async () => {
     const d = await draftLetter(orgId, invoiceId, now);
     if (!d.ok) throw new Error(d.reason);
@@ -63,6 +68,8 @@ describe('mise en demeure à poster', () => {
     expect(text).toContain('FR76 3000 6000');
     expect(text).toContain('Saint-Malo');
     expect(text).not.toMatch(/https?:|présent message/);
+    expect(text).toContain('La facture F-1001 étant restée impayée, nous vous mettons en demeure');
+    expect(text).toContain('à compter de la réception de cette lettre');
     expect(d.pages).toBe(2);
     expect(d.claimed).toBeGreaterThan(480000);
   });

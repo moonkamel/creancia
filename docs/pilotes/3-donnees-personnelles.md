@@ -9,10 +9,13 @@ Brouillon tiré de ce que le logiciel fait réellement. À compléter par le res
 ## Traitements
 | Traitement | Données | Personnes | Durée actuelle dans le logiciel |
 |---|---|---|---|
-| Comptes | E-mail, dates de connexion | Dirigeants | Illimitée |
-| Factures et relances | Nom, SIREN, e-mail, montants, retards, messages envoyés | Clients débiteurs | Illimitée |
+| Comptes et accès partagés | E-mail, rôle, invitations, dates de connexion | Dirigeants, collègues, comptables | Illimitée |
+| Factures et relances | Nom, SIREN, e-mail, mobile, adresse postale, montants, retards, messages envoyés | Clients débiteurs | Illimitée |
 | Pièces et preuves | Factures, bons, accusés de remise, pièces d'un litige | Clients, tiers cités | Illimitée |
 | Factures reçues par e-mail | Expéditeur, objet, pièces PDF (le corps de l'e-mail n'est pas conservé) | Dirigeants, clients | Illimitée |
+| Virements reçus | Date, montant et libellé des seuls virements rapprochés d'une facture ou à confirmer | Clients débiteurs | Illimitée |
+| Logiciel de facturation | Factures, clients et règlements lus chez Pennylane ; jeton chiffré | Clients | Illimitée |
+| SMS et recommandés | Mobile, adresse, texte, lettre, suivi postal | Clients débiteurs | Illimitée |
 | Lecture automatique | Document entier transmis au prestataire d'IA | Clients, tiers cités | Selon le contrat du prestataire |
 | Rédaction des relances | Éléments de la facture transmis au prestataire d'IA | Clients | Selon le contrat du prestataire |
 | Dossier transmis | Fiche, décompte, pièces | Clients débiteurs | Lien valable 30 jours, archive illimitée |
@@ -26,6 +29,10 @@ Brouillon tiré de ce que le logiciel fait réellement. À compléter par le res
 | Hébergeur | Site, base, fichiers | Localisation dans l'UE, contrat |
 | Brevo | Envoi et réception des e-mails | Contrat, durée de conservation des journaux |
 | Anthropic | Lecture des factures, rédaction | Contrat, durée de conservation, transfert hors UE |
+| Bridge | Lecture du compte bancaire de l'entreprise | Contrat, agrément, localisation ; les autres mouvements du compte sont lus puis écartés, sans être enregistrés |
+| Brevo (SMS) | Envoi des SMS | Même contrat que les e-mails, à compléter |
+| MySendingBox | Impression et envoi des recommandés | Contrat passé par l'entreprise elle-même |
+| Pennylane | Lecture des factures | Contrat passé par l'entreprise elle-même |
 | Stripe | Paiement en ligne | Contrat ; Stripe est aussi responsable de ses propres traitements |
 | Commissaire de justice choisi | Procédure | Aucun envoi sans confirmation du dirigeant |
 | INSEE, BODACC | Recherche par SIREN | Seul le SIREN est envoyé |

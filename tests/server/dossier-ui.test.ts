@@ -13,7 +13,7 @@ const base: ProcedureBlockData = {
   events: [{ id: 'e1', status: 'ENVOYEE', date: '2026-11-20', note: '' }],
 };
 const render = (p: Partial<ProcedureBlockData>, extra: { disputeAfter?: boolean; notice?: string | null; resendBlocked?: string } = {}) =>
-  renderToStaticMarkup(ProcedureBlock({ p: { ...base, ...p }, disputeAfter: extra.disputeAfter ?? false, resendBlocked: extra.resendBlocked ?? null, error: null, notice: extra.notice ?? null, today: '2026-11-25' }));
+  renderToStaticMarkup(ProcedureBlock({ decide: true, p: { ...base, ...p }, disputeAfter: extra.disputeAfter ?? false, resendBlocked: extra.resendBlocked ?? null, error: null, notice: extra.notice ?? null, today: '2026-11-25' }));
 
 describe('bloc procédure', () => {
   it('alerte rouge si le client conteste après l’envoi', () => {
@@ -64,6 +64,7 @@ describe("bloc échéancier de la fiche", () => {
   it('mensualité dépassée « En retard » et pénalités hors échéancier signalées', async () => {
     const { PlanCard } = await import('@/app/factures/[id]/DebtorBlocks');
     const html = renderToStaticMarkup(PlanCard({
+      decide: true,
       today: '2026-11-15', error: null,
       p: {
         id: 'pl', status: 'ACCEPTE', proposedAt: new Date('2026-10-20T09:00:00Z'), chargesLeftOut: 5200,

@@ -1,7 +1,7 @@
 import type { Viewport } from 'next';
 import type { ReactNode } from 'react';
 import '@fontsource-variable/geist/wght.css';
-import { getSession } from '@/server/session';
+import { currentRole, getSession } from '@/server/session';
 import { TopNav } from './TopNav';
 import './globals.css';
 
@@ -13,7 +13,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="fr">
       <body>
-        <TopNav signedIn={signedIn} />
+        <TopNav signedIn={signedIn} role={signedIn ? await currentRole() : null} />
         <main className="container">{children}</main>
       </body>
     </html>

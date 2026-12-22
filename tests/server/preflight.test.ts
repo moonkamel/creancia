@@ -18,6 +18,9 @@ describe('contrôle avant mise en service', () => {
   it('installation complète : rien à signaler', () => {
     expect(problems()).toBe('');
   });
+  it('banque et SMS configurés : rien à signaler', () => {
+    expect(problems({ BRIDGE_CLIENT_ID: 'x', BRIDGE_CLIENT_SECRET: 'y', SMS_TRANSPORT: 'brevo' })).toBe('');
+  });
   it.each([
     ['secret d’exemple', { AUTH_SECRET: 'à-générer-avec-openssl-rand-base64-32' }, /BLOQUANT AUTH_SECRET/],
     ['adresse locale', { AUTH_URL: 'http://localhost:3000' }, /BLOQUANT AUTH_URL/],
@@ -27,6 +30,8 @@ describe('contrôle avant mise en service', () => {
     ['réception sur le domaine d’envoi', { INBOUND_DOMAIN: 'exemple.fr' }, /BLOQUANT INBOUND_DOMAIN/],
     ['Stripe à moitié configuré', { STRIPE_WEBHOOK_SECRET: '' }, /BLOQUANT STRIPE_WEBHOOK_SECRET/],
     ['Stripe en mode test', { STRIPE_SECRET_KEY: 'sk_test_x' }, /ATTENTION STRIPE_SECRET_KEY/],
+    ['banque à moitié configurée', { BRIDGE_CLIENT_ID: 'x' }, /BLOQUANT BRIDGE_CLIENT_ID/],
+    ['SMS écrits sur disque', { SMS_TRANSPORT: 'file' }, /BLOQUANT SMS_TRANSPORT/],
     ['sans IA', { ANTHROPIC_API_KEY: '' }, /ATTENTION ANTHROPIC_API_KEY/],
   ])('%s', (_n, e, expected) => {
     expect(problems(e)).toMatch(expected);

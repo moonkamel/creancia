@@ -48,6 +48,10 @@ export function checkSetup(env: Record<string, string | undefined>, f: SetupFact
     check(get('STRIPE_WEBHOOK_SECRET') !== '', 'BLOQUANT', 'STRIPE_WEBHOOK_SECRET défini', 'STRIPE_WEBHOOK_SECRET manquant : les paiements ne seraient pas signalés à temps');
     check(!/^(sk|rk)_test_/.test(stripe), 'ATTENTION', 'Stripe en mode réel', 'STRIPE_SECRET_KEY : clé de test, aucun paiement réel');
   } else checks.push({ level: 'ATTENTION', text: 'STRIPE_SECRET_KEY vide : paiement par virement seulement' });
+  const [bridgeId, bridgeSecret] = [get('BRIDGE_CLIENT_ID'), get('BRIDGE_CLIENT_SECRET')];
+  if (bridgeId || bridgeSecret) check(!!bridgeId && !!bridgeSecret, 'BLOQUANT', 'Connexion bancaire configurée', 'BRIDGE_CLIENT_ID et BRIDGE_CLIENT_SECRET : renseignez les deux ou aucun');
+  const sms = get('SMS_TRANSPORT');
+  if (sms) check(sms === 'brevo', 'BLOQUANT', 'SMS envoyés par Brevo', 'SMS_TRANSPORT : « brevo », ou vide pour désactiver les SMS');
   check(get('ANTHROPIC_API_KEY') !== '', 'ATTENTION', 'ANTHROPIC_API_KEY définie', 'ANTHROPIC_API_KEY vide : factures à saisir à la main, modèles envoyés tels quels');
   check(get('INSEE_API_KEY') !== '', 'ATTENTION', 'INSEE_API_KEY définie', "INSEE_API_KEY vide : informations de l'entreprise à saisir à la main");
 

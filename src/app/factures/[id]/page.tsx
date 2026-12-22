@@ -24,6 +24,9 @@ import { debtorLink } from '@/server/tokens';
 import { dossierResendBlocker } from '@/server/procedure/service';
 import { getReminderStatus } from '@/server/reminders/status';
 import { ProcedureBlock } from './ProcedureBlock';
+import { can } from '@/domain/roles';
+import { Letters } from './Letters';
+import { Payments } from './Payments';
 import { disputeAfterSend } from '@/domain/dossier';
 
 export const dynamic = 'force-dynamic';
@@ -40,11 +43,12 @@ export default async function FacturePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ echeancier?: string; procedure?: string; dossier?: string; renvoi?: string }>;
+  searchParams: Promise<{ echeancier?: string; procedure?: string; dossier?: string; renvoi?: string; courrier?: string }>;
 }) {
   const { id } = await params;
-  const { echeancier: planError, procedure: procedureError, dossier, renvoi } = await searchParams;
-  const { organisation } = await requireOrganisation();
+  const { echeancier: planError, procedure: procedureError, dossier, renvoi, courrier } = await searchParams;
+  const { organisation, role } = await requireOrganisation();
+  const [follow, decide] = [can(role, 'suivre'), can(role, 'decider')];
   const asOf = todayParis();
   const view = await findInvoiceView(organisation.id, id, asOf);
   if (!view) notFound();
@@ -65,6 +69,13 @@ export default async function FacturePage({
   const procedureOpen = !!procedure && procedure.status !== 'REGLEE' && procedure.status !== 'ABANDONNEE';
   const resendBlocked = procedure && procedureOpen ? await dossierResendBlocker(procedure) : null;
   const paidSincePlan = plan ? view.amountTtc - view.outstanding - plan.paidAtStart : 0;
+
+  const [sms, letters, payments] = await Promise.all([
+    prisma.smsMessage.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'desc' } }),
+    prisma.letter.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'desc' } }),
+    prisma.payment.findMany({ where: { invoiceId: id }, orderBy: { date: 'asc' }, include: { bankTransaction: { select: { label: true } } } }),
+  ]);
+  const lettersInProgress = letters.some((l) => !l.test && l.status !== 'ECHEC' && l.status !== 'RETOURNE');
 
   const daysLate = view.outstanding > 0 ? daysBetween(view.dueDate, asOf) : 0;
   const total = view.outstanding > 0 && view.charges ? view.charges.totalDue : view.outstanding;
@@ -97,18 +108,21 @@ export default async function FacturePage({
 
       {dossier === 'envoye' && procedure && <p role="status">Dossier transmis à {procedure.bailiff.name}.</p>}
 
+      {courrier === 'ok' && <p role="status">Recommandé confié à MySendingBox. Vous suivez son acheminement ci-dessous.</p>}
+      {courrier === 'essai' && <p role="status">Essai réussi : rien n&apos;a été posté ni facturé.</p>}
+
       <div className="columns">
         <div className="stack">
           {dispute && (
-            <DisputeCard d={{ id: dispute.id, reason: dispute.reason, comment: dispute.comment, createdAt: dispute.createdAt, pieces: dispute.pieces.map((p) => p.originalName) }} />
+            <DisputeCard follow={follow} d={{ id: dispute.id, reason: dispute.reason, comment: dispute.comment, createdAt: dispute.createdAt, pieces: dispute.pieces.map((p) => p.originalName) }} />
           )}
           {plan && (
-            <PlanCard today={asOf} error={planError?.slice(0, 200) ?? null} p={{ id: plan.id, status: plan.status, proposedAt: plan.proposedAt, chargesLeftOut: plan.chargesLeftOut, installments: allocate(plan.installments, plan.status === 'ACCEPTE' || plan.status === 'TERMINE' ? paidSincePlan : 0) }} />
+            <PlanCard decide={decide} today={asOf} error={planError?.slice(0, 200) ?? null} p={{ id: plan.id, status: plan.status, proposedAt: plan.proposedAt, chargesLeftOut: plan.chargesLeftOut, installments: allocate(plan.installments, plan.status === 'ACCEPTE' || plan.status === 'TERMINE' ? paidSincePlan : 0) }} />
           )}
 
           <div className={view.stage === 'PRETE' ? 'card stack todo' : 'card stack'}>
             <h2>Que faire ?</h2>
-            {view.clientCommercant === 'A_CONFIRMER' && view.outstanding > 0 && (
+            {follow && view.clientCommercant === 'A_CONFIRMER' && view.outstanding > 0 && (
               <div className="question stack">
                 <p>Votre client est-il commerçant ?</p>
                 <div className="row">
@@ -117,7 +131,7 @@ export default async function FacturePage({
                 </div>
               </div>
             )}
-            {view.routing.procedure === 'STATUT_ENTREPRISE_A_CONFIRMER' && (
+            {decide && view.routing.procedure === 'STATUT_ENTREPRISE_A_CONFIRMER' && (
               <div className="question stack">
                 <p>Votre entreprise est-elle commerçante ?</p>
                 <p className="muted">C&apos;est le cas si elle est inscrite au registre du commerce et des sociétés (SARL, SAS, commerçant…).</p>
@@ -140,6 +154,9 @@ export default async function FacturePage({
                 </Link>
               </div>
             )}
+            {decide && dossierLink && !lettersInProgress && (
+              <p className="small"><Link href={`/factures/${view.id}/recommande`}>Envoyer une mise en demeure en recommandé</Link></p>
+            )}
             {legalNote && (
               <details>
                 <summary>En savoir plus</summary>
@@ -153,6 +170,7 @@ export default async function FacturePage({
 
           {procedure && (procedureOpen || procedure.status === 'REGLEE') && (
             <ProcedureBlock
+              decide={decide}
               today={asOf}
               error={(procedureError ?? (renvoi && renvoi !== 'ok' ? renvoi : undefined))?.slice(0, 200) ?? null}
               resendBlocked={resendBlocked}
@@ -176,7 +194,12 @@ export default async function FacturePage({
             clientId={view.clientId}
             paused={invoiceRow.remindersPaused}
             open={view.outstanding > 0 && !view.contested}
+            follow={follow}
+            decide={decide}
+            sms={sms}
           />
+
+          <Letters letters={letters} />
 
           <div className="card stack">
             <div className="row-between">
@@ -199,10 +222,12 @@ export default async function FacturePage({
                 {pieces.map((p) => <li key={p.id}><Icon name="file" size={18} /><span>{PROOF_LABELS[p.type]} : {p.originalName}</span></li>)}
               </ul>
             )}
-            <details>
-              <summary>Ajouter une pièce au dossier</summary>
-              <ProofForm invoiceId={view.id} />
-            </details>
+            {follow && (
+              <details>
+                <summary>Ajouter une pièce au dossier</summary>
+                <ProofForm invoiceId={view.id} />
+              </details>
+            )}
           </div>
         </div>
 
@@ -212,7 +237,8 @@ export default async function FacturePage({
             {view.chargesError && <p role="alert" className="error">{view.chargesError}. Les pénalités ne peuvent pas être calculées.</p>}
             <ChargesBreakdown amountTtc={view.amountTtc} outstanding={view.outstanding} charges={view.charges} clientCommercant={view.clientCommercant} />
           </div>
-          {view.outstanding > 0 && (
+          <Payments payments={payments} follow={follow} />
+          {follow && view.outstanding > 0 && (
             <details className="card">
               <summary>Votre client a payé ?</summary>
               <PaymentForm invoiceId={view.id} defaultDate={asOf} />
@@ -228,8 +254,9 @@ export default async function FacturePage({
               ))}
             </ol>
           </div>
+          <p><Link href={`/clients/${view.clientId}`}>Coordonnées de {view.clientName}</Link></p>
           {view.outstanding > 0 && <ClientSpaceLink url={debtorLink(view.id)} />}
-          {!dispute && (
+          {follow && !dispute && (
             <form action={setContestedAction.bind(null, view.id, !view.contested)}>
               <Submit className="quiet">{view.contested ? 'Lever la contestation' : 'Marquer comme contestée'}</Submit>
             </form>

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { todayParis } from '@/domain/dates';
+import { can } from '@/domain/roles';
 import { Icon } from '@/components/Icon';
 import { Submit } from '@/components/Submit';
 import { Money } from '@/components/Money';
@@ -19,7 +20,7 @@ export default async function DossierPage({
 }) {
   const { id } = await params;
   const { erreur, commissaire } = await searchParams;
-  const { organisation } = await requireOrganisation();
+  const { organisation, role } = await requireOrganisation();
   const preview = await getDossierPreview(organisation.id, id, todayParis(), commissaire || undefined);
   if (!preview) notFound();
   const { assessment, view, bailiff, bailiffs, entries } = preview;
@@ -96,7 +97,8 @@ export default async function DossierPage({
         </form>
       </div>
 
-      {assessment.ready && bailiff && (
+      {!can(role, 'decider') && <p className="muted">Seul le dirigeant peut transmettre ce dossier.</p>}
+      {can(role, 'decider') && assessment.ready && bailiff && (
         <form action={sendDossierAction.bind(null, id)} className="card stack todo">
           <input type="hidden" name="commissaire" value={bailiff.id} />
           <label className="check">
