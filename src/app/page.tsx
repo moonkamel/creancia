@@ -6,6 +6,7 @@ import { ProofDots } from '@/components/ProofDots';
 import { formatDate, lateLabel } from '@/lib/format';
 import { getDashboard, STAGE_LABELS, type InvoiceStage } from '@/server/invoice-view';
 import { requireOrganisation } from '@/server/session';
+import { countDrafts } from '@/server/invoices/drafts';
 import { getReminderDashboard } from '@/server/reminders/status';
 import { STEP_LABELS } from '@/domain/scenario';
 import { MESSAGE_STATUS_LABELS } from '@/domain/reminder-rules';
@@ -19,6 +20,7 @@ export default async function Home() {
   const asOf = todayParis();
   const d = await getDashboard(organisation.id, asOf);
   const r = await getReminderDashboard(organisation.id, asOf);
+  const drafts = await countDrafts(organisation.id);
 
   return (
     <section className="stack">
@@ -73,10 +75,16 @@ export default async function Home() {
           </ul>
         </div>
       )}
-      {(r.plansToReview.length > 0 || r.openDisputes.length > 0 || r.prescriptionSoon.length > 0 || r.stoppedByPartialPayment.length > 0) && (
+      {(drafts > 0 || r.plansToReview.length > 0 || r.openDisputes.length > 0 || r.prescriptionSoon.length > 0 || r.stoppedByPartialPayment.length > 0) && (
         <div className="card stack" data-testid="a-traiter">
           <h2>À traiter</h2>
           <ul className="invoice-list">
+            {drafts > 0 && (
+              <li data-testid="factures-a-verifier">
+                <Link href="/factures/a-verifier">{drafts} facture{drafts > 1 ? 's' : ''} à vérifier</Link>{' '}
+                <span className="muted">Aucune relance ne part avant votre confirmation.</span>
+              </li>
+            )}
             {r.plansToReview.map((p) => (
               <li key={p.planId}>
                 <Link href={`/factures/${p.invoiceId}`}>{p.clientName} · {p.number}</Link>{' '}

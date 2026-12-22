@@ -60,3 +60,11 @@ textarea { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px so
 .grow { flex: 1 1 200px; min-width: 0; }
 .nowrap { white-space: nowrap; }
 .break-anywhere { overflow-wrap: anywhere; }
+.verify { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+.doc-preview { display: none; width: 100%; border: 1px solid #e2e5ea; border-radius: 8px; background: #fff; }
+@media (min-width: 800px) {
+  .verify { grid-template-columns: 1fr 1fr; }
+  .doc-preview { display: block; }
+  iframe.doc-preview { height: 640px; }
+}
+.notes { margin: 0; padding-left: 28px; }
