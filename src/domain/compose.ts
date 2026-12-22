@@ -17,6 +17,8 @@ export interface ComposeInput {
   aiUsed: boolean;
   /** L'entreprise accepte le paiement en ligne (Stripe connecté). */
   onlinePayment: boolean;
+  /** Texte destiné à une lettre et non à un e-mail. */
+  letter?: boolean;
   org: { name: string; siren: string; address: string; iban: string; bic: string | null; signature: string };
 }
 
@@ -75,7 +77,7 @@ export function composeMessage(c: ComposeInput): { subject: string; text: string
 
   const closing =
     c.kind === 'MISE_EN_DEMEURE'
-      ? 'Le présent message vaut mise en demeure de payer au sens de l\'article 1344 du code civil.'
+      ? `${c.letter ? 'La présente lettre' : 'Le présent message'} vaut mise en demeure de payer au sens de l'article 1344 du code civil.`
       : 'Si vous avez réglé cette facture entre-temps, merci de ne pas tenir compte de ce message.';
   const signature = [
     'Cordialement,',

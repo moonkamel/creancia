@@ -14,6 +14,10 @@ import { defaultDraft, writeBody, type DraftFn } from '@/server/ai/writer';
 import { recordAudit } from '@/server/audit';
 import { prisma } from '@/server/db';
 import { UncertainSendError, getTransport, type MailTransport } from '@/server/mail/transport';
+import type { LetterProvider } from '@/server/letters/mysendingbox';
+import { followLetters } from '@/server/letters/letters';
+import { sendReminderSms } from '@/server/sms/send';
+import { getSmsTransport, type SmsTransport } from '@/server/sms/transport';
 import { getRates } from '@/server/repos/rates';
 import { debtorLink } from '@/server/tokens';
 import { checkPlans } from '@/server/debtor/company';
@@ -43,6 +47,8 @@ export interface TickReport {
   deferred: number;
   /** Contrôle hebdomadaire des procédures collectives au BODACC. */
   bodacc: BodaccReport;
+  /** SMS partis en complément d'une relance. */
+  sms: number;
 }
 
 export interface TickOptions {
@@ -56,6 +62,10 @@ export interface TickOptions {
   bank?: BankProvider | null;
   /** Accès au logiciel de facturation à partir du jeton d'une entreprise ; par défaut Pennylane. */
   invoicing?: (token: string) => InvoicingProvider;
+  /** Envoi de SMS ; par défaut celui du serveur (absent sans SMS_TRANSPORT). */
+  sms?: SmsTransport | null;
+  /** Suivi des recommandés à partir de la clé d'une entreprise ; par défaut MySendingBox. */
+  letters?: (key: string) => LetterProvider;
   /** Accès au BODACC ; par défaut `fetch`, sauf si CREANCIA_BODACC=off (tests). */
   fetchImpl?: typeof fetch;
 }
@@ -408,7 +418,7 @@ export async function runReminderTick(opts: TickOptions): Promise<TickReport> {
   const transport = opts.transport ?? getTransport();
   const draft = opts.draft === undefined ? defaultDraft() : opts.draft;
   const rates = await getRates();
-  const report: TickReport = { planned: 0, awaitingApproval: 0, sent: 0, cancelled: 0, failed: 0, postponed: 0, plansBroken: 0, deferred: 0, bodacc: { checked: 0, detected: 0, failed: 0 } };
+  const report: TickReport = { planned: 0, awaitingApproval: 0, sent: 0, cancelled: 0, failed: 0, postponed: 0, plansBroken: 0, deferred: 0, bodacc: { checked: 0, detected: 0, failed: 0 }, sms: 0 };
 
   const gateway = opts.gateway === undefined ? getGateway() : opts.gateway;
   if (gateway) await syncStripe(gateway, now, transport);
@@ -425,6 +435,9 @@ export async function runReminderTick(opts: TickOptions): Promise<TickReport> {
     }
   }
   await sendDue(today, now, transport, rates, report);
+  const sms = opts.sms === undefined ? getSmsTransport() : opts.sms;
+  if (sms) report.sms = (await sendReminderSms(now, sms)).sent;
+  await followLetters(now, transport, opts.letters);
   await postponeStale(today, report);
   report.plansBroken = await checkPlans(today, transport);
   const orgs = await prisma.scenario.findMany({ where: { activatedAt: { not: null } }, select: { organisationId: true } });
