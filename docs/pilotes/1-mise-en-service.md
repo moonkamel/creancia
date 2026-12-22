@@ -14,14 +14,11 @@ Se connecter au serveur (l'utilisateur est `ubuntu`) :
 ```bash
 ssh ubuntu@ADRESSE_IP
 ```
-Le dépôt est privé : créer une clé en lecture seule, puis l'ajouter sur GitHub dans *Settings › Deploy keys* du dépôt, sans cocher l'écriture.
-```bash
-ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 && cat ~/.ssh/id_ed25519.pub
-```
 Récupérer le logiciel, une fois la version à installer fusionnée dans `main` :
 ```bash
-sudo install -d -o ubuntu /opt/creancia && git clone git@github.com:moonkamel/creancia.git /opt/creancia
+sudo install -d -o ubuntu /opt/creancia && git clone https://github.com/moonkamel/creancia.git /opt/creancia
 ```
+Si le dépôt devient privé : créer une clé sur le serveur (`ssh-keygen -t ed25519`), l'ajouter dans *Settings › Deploy keys* du dépôt GitHub, sans droit d'écriture, et utiliser l'adresse `git@github.com:moonkamel/creancia.git`.
 Installer. Le script pose ses questions, crée les secrets, ouvre le pare-feu, démarre tout et lance le contrôle :
 ```bash
 sudo bash /opt/creancia/deploy/installer.sh
