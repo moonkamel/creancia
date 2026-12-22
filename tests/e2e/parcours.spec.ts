@@ -21,6 +21,7 @@ test('du fichier de factures à la facture soldée', async ({ page, context, bas
     page.getByText('Un ordre de payer sans procès est possible si vous prouvez que votre client a bien reçu la facture.'),
   ).toBeVisible();
 
+  await page.getByText('Ajouter une pièce au dossier').click();
   await page.getByLabel('Type de pièce').selectOption('PREUVE_RECEPTION');
   await page.getByLabel('Fichier de la pièce').setInputFiles({
     name: 'accuse-reception.pdf',
@@ -38,6 +39,7 @@ test('du fichier de factures à la facture soldée', async ({ page, context, bas
   });
   expect(visibleText).not.toMatch(/L126|L125|CPCE/);
 
+  await page.getByText('Votre client a payé ?').click();
   await page.getByLabel('Montant reçu (€)').fill('4800');
   await page.getByLabel('Date du paiement').fill('2026-11-10');
   await page.getByRole('button', { name: 'Enregistrer le paiement' }).click();

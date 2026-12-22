@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { FileDrop } from '@/components/FileDrop';
 import { uploadInvoiceAction, type UploadResult } from '../factures/a-verifier/actions';
 
 const MAX_FILES = 20;
@@ -57,14 +58,13 @@ export function PdfDrop() {
 
   return (
     <div className="stack">
-      <label htmlFor="factures">Factures en PDF ou en photo</label>
-      <input id="factures" type="file" multiple accept="application/pdf,image/png,image/jpeg" onChange={onFiles} disabled={busy} />
+      <FileDrop label="Factures en PDF ou en photo" hint="Touchez pour choisir, ou glissez-les ici. 20 fichiers au plus." multiple accept="application/pdf,image/png,image/jpeg" onChange={onFiles} disabled={busy} />
       {notice && <p className="callout">{notice}</p>}
       {lines.length > 0 && (
-        <ul className="invoice-list" aria-live="polite">
+        <ul className="pieces" aria-live="polite">
           {lines.map((l, i) => (
             <li key={i} className="break-anywhere">
-              {l.name} : <span className={l.failed ? 'error' : 'muted'}>{l.text}</span>
+              <span>{l.name} : <span className={l.failed ? 'error' : 'muted'}>{l.text}</span></span>
             </li>
           ))}
         </ul>

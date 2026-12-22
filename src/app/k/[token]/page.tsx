@@ -15,7 +15,7 @@ export default async function DossierLinkPage({ params }: { params: Promise<{ to
   const p = 'error' in v ? null : await prisma.procedure.findUnique({ where: { id: v.procedureId }, include: { invoice: { include: { client: true, organisation: true } } } });
   if (!p) {
     return (
-      <section className="stack">
+      <section className="card narrow stack">
         <h1>Dossier de recouvrement</h1>
         <p>Ce lien n&apos;est plus valable. Demandez un nouveau lien à votre client.</p>
       </section>
@@ -23,7 +23,7 @@ export default async function DossierLinkPage({ params }: { params: Promise<{ to
   }
   if (p.status === 'REGLEE' || p.status === 'ABANDONNEE') {
     return (
-      <section className="stack">
+      <section className="card narrow stack">
         <h1>Dossier de recouvrement</h1>
         <p>Ce dossier est clos : {p.status === 'REGLEE' ? 'la facture est réglée' : 'votre client a mis fin à la procédure'}.</p>
       </section>
@@ -32,7 +32,7 @@ export default async function DossierLinkPage({ params }: { params: Promise<{ to
   const view = await getInvoiceView(p.organisationId, p.invoiceId, todayParis(p.sentAt));
   const total = view.charges ? view.charges.totalDue : view.outstanding;
   return (
-    <section className="stack" data-testid="dossier-commissaire">
+    <section className="card narrow stack" data-testid="dossier-commissaire">
       <h1>Dossier de recouvrement</h1>
       <p>
         <strong>{p.invoice.organisation.name}</strong> contre <strong>{p.invoice.client.name}</strong>

@@ -10,17 +10,13 @@ export default async function ImportPage() {
   const { organisation } = await requireOrganisation();
   const address = await ensureInboundAddress(organisation.id);
   return (
-    <section className="stack">
+    <section className="page">
       <h1>Importer des factures</h1>
+      <div className="columns">
       <div className="card stack">
         <h2>Déposer des factures (PDF ou photo)</h2>
-        <p>Créancia les lit, vous vérifiez et confirmez. Aucune relance ne part avant.</p>
+        <p className="muted">Créancia les lit, vous vérifiez et confirmez. Aucune relance ne part avant.</p>
         <PdfDrop />
-      </div>
-      <div className="card stack">
-        <h2>Importer un tableau (Excel ou CSV)</h2>
-        <p>Déposez un tableau Excel ou CSV, par exemple un export de votre logiciel de facturation.</p>
-        <Importer />
       </div>
       {address && (
         <div className="card stack">
@@ -28,6 +24,12 @@ export default async function ImportPage() {
           <InboundAddress address={address} />
         </div>
       )}
+      </div>
+      <div className="card stack">
+        <h2>Importer un tableau (Excel ou CSV)</h2>
+        <p className="muted">Déposez un tableau Excel ou CSV, par exemple un export de votre logiciel de facturation.</p>
+        <Importer />
+      </div>
     </section>
   );
 }

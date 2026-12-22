@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
+import { FileDrop } from '@/components/FileDrop';
 import { formatEuros } from '@/domain/compose';
 import { decodeCsvBytes } from '@/server/import/decode';
 import { sheetsToCsv } from '@/server/import/excel';
@@ -76,8 +77,7 @@ export function Importer() {
 
   return (
     <div className="stack">
-      <label htmlFor="fichier">Fichier Excel ou CSV</label>
-      <input id="fichier" type="file" accept=".csv,text/csv,.xls,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={onFile} />
+      <FileDrop label="Fichier Excel ou CSV" accept=".csv,text/csv,.xls,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={onFile} />
       {error && <p role="alert" className="error">{error}</p>}
 
       {preview && !summary && (
@@ -121,7 +121,7 @@ export function Importer() {
           {missing.length > 0 && (
             <p className="error">Colonnes obligatoires à associer : {missing.map((f) => FIELD_LABELS[f]).join(', ')}.</p>
           )}
-          <button type="button" onClick={() => onImport()} disabled={pending || missing.length > 0}>
+          <button type="button" onClick={() => onImport()} disabled={pending || missing.length > 0} aria-busy={pending}>
             Importer
           </button>
         </>
@@ -129,7 +129,7 @@ export function Importer() {
 
       {summary && (
         <div role="status" className="stack">
-          <p>
+          <p className="notice">
             {plural(summary.created, 'facture ajoutée', 'factures ajoutées')},{' '}
             {plural(summary.updated, 'mise à jour', 'mises à jour')},{' '}
             {plural(summary.rejected, 'ligne ignorée', 'lignes ignorées')}.
@@ -153,7 +153,7 @@ export function Importer() {
               </button>
             </div>
           )}
-          <Link href="/">Voir le tableau de bord</Link>
+          <div><Link className="button" href="/">Voir le tableau de bord</Link></div>
         </div>
       )}
     </div>

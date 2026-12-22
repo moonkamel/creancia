@@ -4,6 +4,8 @@ import { getGateway } from '@/server/payments/gateway';
 import { refreshStripeStatus } from '@/server/payments/connect';
 import { requireOrganisation } from '@/server/session';
 import { listActiveBailiffs } from '@/server/repos/bailiffs';
+import { Section } from '@/components/Section';
+import { Submit } from '@/components/Submit';
 import { chooseBailiffAction, connectStripeAction, renewInboundAddressAction } from './actions';
 import { SettingsForm } from './SettingsForm';
 
@@ -37,7 +39,7 @@ async function OnlinePayment({ orgId, accountId, enabled, back }: { orgId: strin
           ? 'Vérification en cours chez Stripe. Si Stripe vous demande encore des informations, reprenez la connexion.'
           : 'Connectez un compte Stripe pour que vos clients puissent payer en ligne. L\u2019argent arrive directement chez vous ; Créancia ne prend aucune commission.'}
       </p>
-      <button type="submit">{accountId ? 'Reprendre la connexion à Stripe' : 'Connecter Stripe'}</button>
+      <div><Submit>{accountId ? 'Reprendre la connexion à Stripe' : 'Connecter Stripe'}</Submit></div>
     </form>
   );
 }
@@ -48,6 +50,7 @@ async function BailiffChoice({ current, saved, unknown }: { current: string | nu
   return (
     <form action={chooseBailiffAction} className="stack" data-testid="commissaire">
       <p>Quand une facture reste impayée, votre dossier lui est transmis, après votre accord.</p>
+      <div className="field">
       <label htmlFor="bailiffId">Votre commissaire de justice</label>
       <select id="bailiffId" name="bailiffId" defaultValue={current ?? ''}>
         <option value="">Aucun pour l&apos;instant</option>
@@ -57,7 +60,8 @@ async function BailiffChoice({ current, saved, unknown }: { current: string | nu
           </option>
         ))}
       </select>
-      <button type="submit">Enregistrer</button>
+      </div>
+      <div><Submit>Enregistrer</Submit></div>
       {saved && <p role="status">Commissaire de justice enregistré.</p>}
       {unknown && <p role="alert" className="error">Ce commissaire de justice n&apos;est plus disponible : choisissez-en un autre.</p>}
     </form>
@@ -69,7 +73,7 @@ export default async function ReglagesPage({ searchParams }: { searchParams: Pro
   const { stripe, commissaire } = await searchParams;
   const address = await ensureInboundAddress(o.id);
   return (
-    <section className="stack">
+    <section className="page">
       <h1>Réglages</h1>
       <SettingsForm
         values={{
@@ -83,19 +87,20 @@ export default async function ReglagesPage({ searchParams }: { searchParams: Pro
         }}
       />
       {address && (
-        <>
-          <h2>Recevoir vos factures par e-mail</h2>
+        <Section title="Recevoir vos factures par e‑mail">
           <InboundAddress address={address} />
           <form action={renewInboundAddressAction} className="stack">
             <p className="muted small">Vous recevez des documents indésirables ? Changez d&apos;adresse : l&apos;ancienne cessera aussitôt de fonctionner.</p>
-            <div><button type="submit" className="secondary">Changer d&apos;adresse</button></div>
+            <div><Submit className="secondary">Changer d&apos;adresse</Submit></div>
           </form>
-        </>
+        </Section>
       )}
-      <h2>Paiement en ligne</h2>
-      <OnlinePayment orgId={o.id} accountId={o.stripeAccountId} enabled={o.stripeChargesEnabled} back={stripe === 'retour'} />
-      <h2>Commissaire de justice</h2>
-      <BailiffChoice current={o.bailiffId} saved={commissaire === 'ok'} unknown={commissaire === 'inconnu'} />
+      <Section title="Paiement en ligne">
+        <OnlinePayment orgId={o.id} accountId={o.stripeAccountId} enabled={o.stripeChargesEnabled} back={stripe === 'retour'} />
+      </Section>
+      <Section title="Commissaire de justice">
+        <BailiffChoice current={o.bailiffId} saved={commissaire === 'ok'} unknown={commissaire === 'inconnu'} />
+      </Section>
     </section>
   );
 }

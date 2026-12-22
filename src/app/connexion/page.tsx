@@ -1,4 +1,5 @@
 import { signIn } from '@/auth';
+import { Submit } from '@/components/Submit';
 
 export const metadata = { title: 'Connexion — Créancia' };
 
@@ -9,13 +10,15 @@ export default function ConnexionPage() {
   }
 
   return (
-    <section className="card narrow">
+    <section className="card narrow stack">
       <h1>Connexion</h1>
-      <p>Recevez un lien de connexion par e-mail. Pas de mot de passe à retenir.</p>
+      <p className="muted">Recevez un lien de connexion par e-mail. Pas de mot de passe à retenir.</p>
       <form action={envoyerLien} className="stack">
+        <div className="field">
         <label htmlFor="email">Votre adresse e-mail</label>
         <input id="email" name="email" type="email" required autoComplete="email" />
-        <button type="submit">Recevoir mon lien de connexion</button>
+        </div>
+        <Submit>Recevoir mon lien de connexion</Submit>
       </form>
     </section>
   );

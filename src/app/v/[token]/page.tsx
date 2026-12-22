@@ -32,7 +32,7 @@ export default async function LinkPage({ params }: { params: Promise<{ token: st
   if (!state.remindersPaused && outstandingOf(state) > 0) actions.push('pause');
 
   return (
-    <section className="narrow stack">
+    <section className="narrow page">
       <div className="card stack">
         <p className="muted">{STEP_LABELS[message.kind]} · {MESSAGE_STATUS_LABELS[message.status]}</p>
         <h1>{state.client.name} — facture {state.number}</h1>

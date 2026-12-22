@@ -1,7 +1,11 @@
 import Link from 'next/link';
 import { ChargesBreakdown } from './ChargesBreakdown';
 import { notFound } from 'next/navigation';
-import { todayParis } from '@/domain/dates';
+import { Icon } from '@/components/Icon';
+import { Money } from '@/components/Money';
+import { Submit } from '@/components/Submit';
+import { daysBetween, todayParis } from '@/domain/dates';
+import { invoiceTrack } from '@/domain/overview';
 import { PROCEDURE_LEGAL_NOTES } from '@/domain/routing';
 import { PROOF_LABELS, type ProofType } from '@/domain/proof';
 import { ProofDots } from '@/components/ProofDots';
@@ -62,134 +66,176 @@ export default async function FacturePage({
   const resendBlocked = procedure && procedureOpen ? await dossierResendBlocker(procedure) : null;
   const paidSincePlan = plan ? view.amountTtc - view.outstanding - plan.paidAtStart : 0;
 
+  const daysLate = view.outstanding > 0 ? daysBetween(view.dueDate, asOf) : 0;
+  const total = view.outstanding > 0 && view.charges ? view.charges.totalDue : view.outstanding;
+  const track = invoiceTrack({
+    stage: view.stage,
+    overdue: asOf > view.dueDate,
+    sent: reminders.messages.filter((m) => m.status === 'ENVOYE').map((m) => m.kind),
+  });
+  const dossierLink = view.stage === 'EN_RETARD' || view.stage === 'PRETE';
+
   return (
-    <section className="stack">
-      <Link href="/">← Tableau de bord</Link>
-      <header>
-        <p className="muted">{view.clientName}</p>
-        <h1>Facture {view.number}</h1>
-        <p>
-          <span className={`chip stage-${view.stage}`} data-testid="stage">{STAGE_LABELS[view.stage]}</span>{' '}
-          <span className="muted">Émise le {formatDate(view.issueDate)}, échéance le {formatDate(view.dueDate)}</span>
+    <section className="page">
+      <Link className="back" href="/"><Icon name="back" size={18} /> Tableau de bord</Link>
+      <header className="row-between">
+        <div className="stack-tight">
+        <div className="row">
+          <h1>{view.clientName}</h1>
+          <span className={`chip stage-${view.stage}`} data-testid="stage">{STAGE_LABELS[view.stage]}</span>
+        </div>
+        <p className="muted">
+          Facture {view.number} · émise le {formatDate(view.issueDate)}, échéance le {formatDate(view.dueDate)}
+          {daysLate > 0 && <> · <strong>{daysLate} jour{daysLate > 1 ? 's' : ''} de retard</strong></>}
+        </p>
+        </div>
+        <p className="due">
+          <span className="muted small">{view.outstanding > 0 ? 'On vous doit' : 'Montant réglé'}</span><br />
+          <span className="amount"><Money cents={view.outstanding > 0 ? total : view.amountTtc} /></span>
         </p>
       </header>
 
-      <div className="card stack">
-        <h2>Ce qu'on vous doit</h2>
-        {view.chargesError && <p role="alert" className="error">{view.chargesError}. Les pénalités ne peuvent pas être calculées.</p>}
-        <ChargesBreakdown amountTtc={view.amountTtc} outstanding={view.outstanding} charges={view.charges} clientCommercant={view.clientCommercant} />
-      </div>
+      {dossier === 'envoye' && procedure && <p role="status">Dossier transmis à {procedure.bailiff.name}.</p>}
 
-      <div className="card stack">
-        <h2>Que faire ?</h2>
-        {view.clientCommercant === 'A_CONFIRMER' && view.outstanding > 0 && (
-          <div className="callout stack">
-            <p>Votre client est-il commerçant ?</p>
-            <div className="row">
-              <form action={confirmClientCommercantAction.bind(null, view.clientId, 'OUI')}><button type="submit">Oui</button></form>
-              <form action={confirmClientCommercantAction.bind(null, view.clientId, 'NON')}><button type="submit" className="secondary">Non</button></form>
-            </div>
+      <div className="columns">
+        <div className="stack">
+          {dispute && (
+            <DisputeCard d={{ id: dispute.id, reason: dispute.reason, comment: dispute.comment, createdAt: dispute.createdAt, pieces: dispute.pieces.map((p) => p.originalName) }} />
+          )}
+          {plan && (
+            <PlanCard today={asOf} error={planError?.slice(0, 200) ?? null} p={{ id: plan.id, status: plan.status, proposedAt: plan.proposedAt, chargesLeftOut: plan.chargesLeftOut, installments: allocate(plan.installments, plan.status === 'ACCEPTE' || plan.status === 'TERMINE' ? paidSincePlan : 0) }} />
+          )}
+
+          <div className={view.stage === 'PRETE' ? 'card stack todo' : 'card stack'}>
+            <h2>Que faire ?</h2>
+            {view.clientCommercant === 'A_CONFIRMER' && view.outstanding > 0 && (
+              <div className="question stack">
+                <p>Votre client est-il commerçant ?</p>
+                <div className="row">
+                  <form action={confirmClientCommercantAction.bind(null, view.clientId, 'OUI')}><Submit>Oui</Submit></form>
+                  <form action={confirmClientCommercantAction.bind(null, view.clientId, 'NON')}><Submit className="secondary">Non</Submit></form>
+                </div>
+              </div>
+            )}
+            {view.routing.procedure === 'STATUT_ENTREPRISE_A_CONFIRMER' && (
+              <div className="question stack">
+                <p>Votre entreprise est-elle commerçante ?</p>
+                <p className="muted">C&apos;est le cas si elle est inscrite au registre du commerce et des sociétés (SARL, SAS, commerçant…).</p>
+                <div className="row">
+                  <form action={confirmOrganisationCommercantAction.bind(null, 'OUI')}>
+                    <Submit>Oui, mon entreprise est commerçante</Submit>
+                  </form>
+                  <form action={confirmOrganisationCommercantAction.bind(null, 'NON')}>
+                    <Submit className="secondary">Non</Submit>
+                  </form>
+                </div>
+              </div>
+            )}
+            <p data-testid="routing-reason">{view.routing.reason}</p>
+            {view.routing.deadline && <p className="panel-bad error"><strong>Date limite : {formatDate(view.routing.deadline)}</strong></p>}
+            {dossierLink && (
+              <div>
+                <Link className={view.stage === 'PRETE' ? 'button' : 'button secondary'} href={`/factures/${view.id}/dossier`}>
+                  Préparer le dossier pour le commissaire de justice
+                </Link>
+              </div>
+            )}
+            {legalNote && (
+              <details>
+                <summary>En savoir plus</summary>
+                <div className="stack">
+                  <p className="muted">{legalNote}</p>
+                  <p className="muted">La créance se prescrit le {formatDate(view.routing.prescriptionDate)}.</p>
+                </div>
+              </details>
+            )}
           </div>
-        )}
-        {view.routing.procedure === 'STATUT_ENTREPRISE_A_CONFIRMER' && (
-          <div className="callout stack">
-            <p>Votre entreprise est-elle commerçante ?</p>
-            <p className="muted">C'est le cas si elle est inscrite au registre du commerce et des sociétés (SARL, SAS, commerçant…).</p>
-            <div className="row">
-              <form action={confirmOrganisationCommercantAction.bind(null, 'OUI')}>
-                <button type="submit">Oui, mon entreprise est commerçante</button>
-              </form>
-              <form action={confirmOrganisationCommercantAction.bind(null, 'NON')}>
-                <button type="submit" className="secondary">Non</button>
-              </form>
+
+          {procedure && (procedureOpen || procedure.status === 'REGLEE') && (
+            <ProcedureBlock
+              today={asOf}
+              error={(procedureError ?? (renvoi && renvoi !== 'ok' ? renvoi : undefined))?.slice(0, 200) ?? null}
+              resendBlocked={resendBlocked}
+              disputeAfter={disputeAfterSend(dispute, procedure.sentAt)}
+              notice={renvoi === 'ok' ? `Dossier renvoyé à ${procedure.bailiff.name}.` : null}
+              p={{
+                id: procedure.id,
+                type: procedure.type,
+                status: procedure.status,
+                sentAt: procedure.sentAt,
+                mailed: !!procedure.bailiffMailedAt,
+                bailiff: { name: procedure.bailiff.name, office: procedure.bailiff.office },
+                events: procedure.events.map((e) => ({ id: e.id, status: e.status, date: e.date, note: e.note })),
+              }}
+            />
+          )}
+
+          <Reminders
+            status={reminders}
+            invoiceId={view.id}
+            clientId={view.clientId}
+            paused={invoiceRow.remindersPaused}
+            open={view.outstanding > 0 && !view.contested}
+          />
+
+          <div className="card stack">
+            <div className="row-between">
+              <h2>Dossier de preuve</h2>
+              <ProofDots dots={view.proof.dots} />
             </div>
+            <ul className="checklist">
+              {CHECKLIST.map((c) => {
+                const ok = c.types.some((t) => present.has(t));
+                return (
+                  <li key={c.label} className={ok ? 'ok' : 'ko'}>
+                    <Icon name={ok ? 'check' : 'plus'} />
+                    <span>{c.label}{!ok && <span className="small"> (manquant)</span>}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            {pieces.length > 0 && (
+              <ul className="pieces muted small">
+                {pieces.map((p) => <li key={p.id}><Icon name="file" size={18} /><span>{PROOF_LABELS[p.type]} : {p.originalName}</span></li>)}
+              </ul>
+            )}
+            <details>
+              <summary>Ajouter une pièce au dossier</summary>
+              <ProofForm invoiceId={view.id} />
+            </details>
           </div>
-        )}
-        <p data-testid="routing-reason">{view.routing.reason}</p>
-        {view.routing.deadline && <p className="error">Date limite : {formatDate(view.routing.deadline)}</p>}
-        {legalNote && (
-          <details>
-            <summary>En savoir plus</summary>
-            <p className="muted">{legalNote}</p>
-            <p className="muted">La créance se prescrit le {formatDate(view.routing.prescriptionDate)}.</p>
-          </details>
-        )}
-        {view.outstanding > 0 && !procedureOpen && (
-          <Link className="button" href={`/factures/${view.id}/dossier`}>
-            Préparer le dossier pour le commissaire de justice
-          </Link>
-        )}
-      </div>
-
-      {dossier === 'envoye' && procedure && (
-        <p role="status" className="callout">Dossier transmis à {procedure.bailiff.name}.</p>
-      )}
-      {procedure && (procedureOpen || procedure.status === 'REGLEE') && (
-        <ProcedureBlock
-          today={asOf}
-          error={(procedureError ?? (renvoi && renvoi !== 'ok' ? renvoi : undefined))?.slice(0, 200) ?? null}
-          resendBlocked={resendBlocked}
-          disputeAfter={disputeAfterSend(dispute, procedure.sentAt)}
-          notice={renvoi === 'ok' ? `Dossier renvoyé à ${procedure.bailiff.name}.` : null}
-          p={{
-            id: procedure.id,
-            type: procedure.type,
-            status: procedure.status,
-            sentAt: procedure.sentAt,
-            mailed: !!procedure.bailiffMailedAt,
-            bailiff: { name: procedure.bailiff.name, office: procedure.bailiff.office },
-            events: procedure.events.map((e) => ({ id: e.id, status: e.status, date: e.date, note: e.note })),
-          }}
-        />
-      )}
-
-      {dispute && (
-        <DisputeCard d={{ id: dispute.id, reason: dispute.reason, comment: dispute.comment, createdAt: dispute.createdAt, pieces: dispute.pieces.map((p) => p.originalName) }} />
-      )}
-      {plan && (
-        <PlanCard today={asOf} error={planError?.slice(0, 200) ?? null} p={{ id: plan.id, status: plan.status, proposedAt: plan.proposedAt, chargesLeftOut: plan.chargesLeftOut, installments: allocate(plan.installments, plan.status === 'ACCEPTE' || plan.status === 'TERMINE' ? paidSincePlan : 0) }} />
-      )}
-
-      <Reminders
-        status={reminders}
-        invoiceId={view.id}
-        clientId={view.clientId}
-        paused={invoiceRow.remindersPaused}
-        open={view.outstanding > 0 && !view.contested}
-      />
-
-      <div className="card stack">
-        <h2>Dossier de preuve <ProofDots dots={view.proof.dots} /></h2>
-        <ul className="checklist">
-          {CHECKLIST.map((c) => {
-            const ok = c.types.some((t) => present.has(t));
-            return <li key={c.label} className={ok ? 'ok' : 'ko'}>{ok ? '✓' : '○'} {c.label}</li>;
-          })}
-        </ul>
-        {pieces.length > 0 && (
-          <ul className="muted">
-            {pieces.map((p) => <li key={p.id}>{PROOF_LABELS[p.type]} : {p.originalName}</li>)}
-          </ul>
-        )}
-        <ProofForm invoiceId={view.id} />
-      </div>
-
-      {view.outstanding > 0 && (
-        <div className="card stack">
-          <h2>Enregistrer un paiement</h2>
-          <PaymentForm invoiceId={view.id} defaultDate={asOf} />
         </div>
-      )}
 
-      {view.outstanding > 0 && <ClientSpaceLink url={debtorLink(view.id)} />}
-
-      {!dispute && (
-        <form action={setContestedAction.bind(null, view.id, !view.contested)}>
-          <button type="submit" className="secondary">
-            {view.contested ? 'Lever la contestation' : 'Marquer comme contestée'}
-          </button>
-        </form>
-      )}
+        <aside className="stack">
+          <div className="card stack">
+            <h2>Détail du montant</h2>
+            {view.chargesError && <p role="alert" className="error">{view.chargesError}. Les pénalités ne peuvent pas être calculées.</p>}
+            <ChargesBreakdown amountTtc={view.amountTtc} outstanding={view.outstanding} charges={view.charges} clientCommercant={view.clientCommercant} />
+          </div>
+          {view.outstanding > 0 && (
+            <details className="card">
+              <summary>Votre client a payé ?</summary>
+              <PaymentForm invoiceId={view.id} defaultDate={asOf} />
+            </details>
+          )}
+          <div className="card stack">
+            <h2>Avancement</h2>
+            <ol className="track">
+              {track.map((s) => (
+                <li key={s.label} className={s.state} aria-current={s.state === 'next' ? 'step' : undefined}>
+                  <span>{s.label}{s.state === 'done' && <span className="small muted"> · fait</span>}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          {view.outstanding > 0 && <ClientSpaceLink url={debtorLink(view.id)} />}
+          {!dispute && (
+            <form action={setContestedAction.bind(null, view.id, !view.contested)}>
+              <Submit className="quiet">{view.contested ? 'Lever la contestation' : 'Marquer comme contestée'}</Submit>
+            </form>
+          )}
+        </aside>
+      </div>
     </section>
   );
 }

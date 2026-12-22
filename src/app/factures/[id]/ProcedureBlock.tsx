@@ -1,3 +1,4 @@
+import { Submit } from '@/components/Submit';
 import { PROCEDURE_STATUS_LABELS, disputeConsequence, nextStatuses, type ProcedureStatus } from '@/domain/dossier';
 import { PROCEDURE_REASONS, type Procedure } from '@/domain/routing';
 import { formatDate } from '@/lib/format';
@@ -36,7 +37,7 @@ export function ProcedureBlock({
       {open && p.mailed && !resendBlocked && (
         <form action={resendDossierAction.bind(null, p.id)} className="stack">
           <p className="muted">Le lien envoyé au commissaire de justice reste valable 30 jours : renvoyez-le s&apos;il en a besoin.</p>
-          <button type="submit" className="secondary">Renvoyer au commissaire</button>
+          <Submit className="secondary">Renvoyer au commissaire</Submit>
         </form>
       )}
       {open && !p.mailed && (
@@ -44,7 +45,7 @@ export function ProcedureBlock({
           <p>L&apos;e-mail au commissaire de justice n&apos;est pas parti.</p>
           {resendBlocked ? <p>{resendBlocked}</p> : (
             <form action={resendDossierAction.bind(null, p.id)}>
-              <button type="submit">Renvoyer au commissaire</button>
+              <Submit>Renvoyer au commissaire</Submit>
             </form>
           )}
         </div>
@@ -59,18 +60,26 @@ export function ProcedureBlock({
       </ol>
       {error && <p role="alert" className="error">{error}</p>}
       {next.length > 0 && (
+        <details open={!!error}>
+        <summary>Ajouter une étape</summary>
         <form action={addProcedureEventAction.bind(null, p.id)} className="stack">
-          <h3>Ajouter une étape</h3>
+          <div className="field">
           <label htmlFor="proc-status">Étape</label>
           <select id="proc-status" name="status" defaultValue={next[0]}>
             {next.map((s) => <option key={s} value={s}>{PROCEDURE_STATUS_LABELS[s]}</option>)}
           </select>
+          </div>
+          <div className="field">
           <label htmlFor="proc-date">Date</label>
           <input id="proc-date" name="date" type="date" defaultValue={today} max={today} required />
+          </div>
+          <div className="field">
           <label htmlFor="proc-note">Note (facultatif)</label>
           <input id="proc-note" name="note" maxLength={500} />
-          <button type="submit">Ajouter l&apos;étape</button>
+          </div>
+          <Submit>Ajouter l&apos;étape</Submit>
         </form>
+        </details>
       )}
     </div>
   );

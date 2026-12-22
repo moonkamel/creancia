@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import { Icon } from '@/components/Icon';
+import { Submit } from '@/components/Submit';
 import type { ReadInvoice } from '@/domain/draft';
 import { countDrafts, getDraft } from '@/server/invoices/drafts';
 import { requireOrganisation } from '@/server/session';
@@ -21,8 +23,8 @@ export default async function VerifyPage({ params }: { params: Promise<{ id: str
   const unread = draft.status === 'RECUE' || (!draft.senderKnown && !draft.readBy);
 
   return (
-    <section className="stack">
-      <p><Link href="/factures/a-verifier">Factures à vérifier ({count})</Link></p>
+    <section className="page">
+      <Link className="back" href="/factures/a-verifier"><Icon name="back" size={18} /> Factures à vérifier ({count})</Link>
       <h1>Vérifier une facture</h1>
       {!draft.senderKnown && (
         <p className="callout break-anywhere">
@@ -33,12 +35,12 @@ export default async function VerifyPage({ params }: { params: Promise<{ id: str
       {unread && (
         <form action={readDraftAction.bind(null, id)} className="stack">
           {draft.status === 'RECUE' && <p>La lecture de ce document n&apos;est pas terminée. Si elle tarde, relancez-la.</p>}
-          <div><button type="submit" className="secondary">Lire cette facture</button></div>
+          <div><Submit className="secondary">Lire cette facture</Submit></div>
         </form>
       )}
       <div className="verify">
         <div className="stack">
-          <a href={file} target="_blank" rel="noopener">Ouvrir le document</a>
+          <a className="button secondary" href={file} target="_blank" rel="noopener"><Icon name="file" /> Ouvrir le document</a>
           {draft.mimeType === 'application/pdf' ? (
             <iframe src={file} title="Aperçu du document" className="doc-preview" />
           ) : (

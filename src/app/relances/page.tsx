@@ -36,12 +36,14 @@ export default async function RelancesPage() {
   });
   const since = scenario.activatedAt ? formatDate(scenario.activatedAt.toISOString().slice(0, 10)) : null;
   return (
-    <section className="stack">
+    <section className="page reading">
+      <header className="stack-tight">
       <h1>Relances</h1>
       <p className="muted">
         Créancia relance vos clients en votre nom, avec ces modèles. Chaque envoi vous est annoncé la veille. Les messages
         au-delà de {formatEuros(org.approvalThresholdCents)} et toutes les mises en demeure vous sont soumis avant envoi.
       </p>
+      </header>
       <ActivationForm active={!!scenario.activatedAt} since={since} hasIban={!!org.iban} />
       <StepsForm steps={steps} />
     </section>

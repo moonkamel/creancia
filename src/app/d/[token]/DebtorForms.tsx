@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState, type FormEvent } from 'react';
+import { FileDrop } from '@/components/FileDrop';
 import { DISPUTE_LABELS } from '@/domain/dispute';
 import { checkoutAction, disputeAction, proposePlanAction, type DebtorFormState } from './actions';
 
@@ -74,10 +75,7 @@ export function DisputeForm({ token }: { token: string }) {
         Commentaire (obligatoire pour « Autre »)
         <textarea name="comment" maxLength={1000} rows={4} />
       </label>
-      <label className="stack-tight">
-        Pièces justificatives (3 au plus, 10 Mo au total : PDF, PNG ou JPEG)
-        <input type="file" name="pieces" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" />
-      </label>
+      <FileDrop label="Pièces justificatives" hint="3 au plus, 10 Mo au total : PDF, PNG ou JPEG" name="pieces" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" />
       <button type="submit" className="secondary" disabled={pending}>Signaler le problème</button>
       {(tooBig ?? state.error) && <p role="alert" className="error">{tooBig ?? state.error}</p>}
     </form>

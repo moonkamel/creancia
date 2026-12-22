@@ -26,7 +26,7 @@ export function ChargesBreakdown({ amountTtc, outstanding, charges, clientCommer
       </dl>
       {estimate && charges && outstanding > 0 && (
         <p className="muted" data-testid="charges-estimation">
-          Estimation, valable si votre client est commerçant : confirmez son statut ci-dessous pour un décompte exact.
+          Estimation, valable si votre client est commerçant : confirmez son statut pour un décompte exact.
         </p>
       )}
     </>

@@ -26,6 +26,7 @@ test('accepte une pièce scannée de plus de 1 Mo', async ({ page, context, base
   await loginAsNewCompany(context, baseURL as string, { siren: '542065479' });
   await importFixture(page);
   await page.getByRole('link', { name: /F-1001/ }).click();
+  await page.getByText('Ajouter une pièce au dossier').click();
   await page.getByLabel('Type de pièce').selectOption('PREUVE_LIVRAISON');
   await page.getByLabel('Fichier de la pièce').setInputFiles({
     name: 'bon-de-livraison-scanne.pdf',

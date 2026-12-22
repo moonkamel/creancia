@@ -63,6 +63,7 @@ test('dossier pour le commissaire de justice : préparation, envoi, lien du comm
   const invoiceUrl = page.url();
 
   // 2. La facture elle-même rejoint les pièces.
+  await page.getByText('Ajouter une pièce au dossier').click();
   await page.getByLabel('Type de pièce').selectOption('FACTURE');
   await page.getByLabel('Fichier de la pièce').setInputFiles('tests/fixtures/facture-f4001.pdf');
   await page.getByRole('button', { name: 'Ajouter la pièce' }).click();
@@ -105,6 +106,7 @@ test('dossier pour le commissaire de justice : préparation, envoi, lien du comm
   // 5. Suivi : le titre exécutoire est obtenu.
   await page.goto(invoiceUrl);
   const block = page.getByTestId('procedure');
+  await block.getByText('Ajouter une étape').click();
   await block.getByLabel('Étape').selectOption({ label: 'Ordre de payer obtenu (titre exécutoire)' });
   await block.getByLabel('Date').fill('2026-11-15');
   await block.getByRole('button', { name: "Ajouter l'étape" }).click();

@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { todayParis } from '@/domain/dates';
+import { Icon } from '@/components/Icon';
+import { Submit } from '@/components/Submit';
 import { Money } from '@/components/Money';
 import { getDossierPreview } from '@/server/procedure/service';
 import { requireOrganisation } from '@/server/session';
@@ -24,13 +26,15 @@ export default async function DossierPage({
   const total = view.charges ? view.charges.totalDue : view.outstanding;
 
   return (
-    <section className="stack" data-testid="dossier">
-      <Link href={`/factures/${id}`}>← Facture {view.number}</Link>
-      <h1>Dossier pour le commissaire de justice</h1>
-      <p>
-        {view.clientName}, facture {view.number} : <strong><Money cents={total} /></strong> réclamés.
-      </p>
-      <p className="muted">{view.routing.reason}</p>
+    <section className="page reading" data-testid="dossier">
+      <Link className="back" href={`/factures/${id}`}><Icon name="back" size={18} /> Facture {view.number}</Link>
+      <header className="stack-tight">
+        <h1>Dossier pour le commissaire de justice</h1>
+        <p>
+          {view.clientName}, facture {view.number} : <strong><Money cents={total} /></strong> réclamés.
+        </p>
+        <p className="muted">{view.routing.reason}</p>
+      </header>
 
       {erreur && <p role="alert" className="error">{erreur.slice(0, 500)}</p>}
 
@@ -73,12 +77,12 @@ export default async function DossierPage({
       </div>
 
       {assessment.ready && bailiff && (
-        <form action={sendDossierAction.bind(null, id)} className="card stack">
-          <label className="row">
-            <input type="checkbox" name="confirm" value="oui" required /> J&apos;ai relu le dossier et je confirme l&apos;envoi
+        <form action={sendDossierAction.bind(null, id)} className="card stack todo">
+          <label className="check">
+            <input type="checkbox" name="confirm" value="oui" required /> <span>J&apos;ai relu le dossier et je confirme l&apos;envoi</span>
           </label>
           <p className="muted">Les relances automatiques s&apos;arrêteront sur cette facture.</p>
-          <button type="submit">Envoyer le dossier à {bailiff.name}</button>
+          <Submit>Envoyer le dossier à {bailiff.name}</Submit>
         </form>
       )}
     </section>

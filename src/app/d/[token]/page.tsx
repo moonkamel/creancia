@@ -4,6 +4,8 @@ import { PLAN_MAX_FIRST_DELAY_DAYS } from '@/domain/plan';
 import { formatDate } from '@/lib/format';
 import { getDebtorView, type DebtorView } from '@/server/debtor/view';
 import { verifyDebtorToken } from '@/server/tokens';
+import { CopyButton } from '@/components/CopyField';
+import { Icon } from '@/components/Icon';
 import { CheckoutButton, DisputeForm, PlanForm } from './DebtorForms';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +24,7 @@ function Head() {
 function Transfer({ v }: { v: DebtorView }) {
   if (!v.iban) return <p className="muted">Pour régler par virement, contactez {v.orgName} qui vous communiquera ses coordonnées bancaires.</p>;
   return (
+    <>
     <dl className="breakdown transfer">
       <dt>IBAN</dt>
       <dd className="nowrap-group">{groupIban(v.iban)}</dd>
@@ -31,6 +34,8 @@ function Transfer({ v }: { v: DebtorView }) {
       <dt>Référence à indiquer</dt>
       <dd><strong>{v.reference}</strong></dd>
     </dl>
+    <CopyButton value={groupIban(v.iban)} label="Copier l'IBAN" done="IBAN copié" />
+    </>
   );
 }
 
@@ -63,7 +68,7 @@ export default async function DebtorPage({
   const canPayOnline = v.onlinePayment && !v.pendingDebit && paiement !== 'merci';
   const next = v.state === 'ECHEANCIER' ? v.plan?.installments.find((i) => i.remaining > 0) : undefined;
   return (
-    <section className="narrow stack debtor">
+    <section className="narrow page debtor">
       <Head />
       {paiement === 'merci' && !v.pendingDebit && <p role="status" className="callout">Merci, votre paiement est en cours de traitement.</p>}
       {v.pendingDebit && open && (
@@ -72,10 +77,11 @@ export default async function DebtorPage({
       <div className="card stack">
         <h1>
           {v.state === 'SOLDEE' ? `Facture ${v.invoiceNumber} de ${v.orgName}` : (
-            <>{v.clientName} doit <span className="nowrap">{formatEuros(v.totalDue)}</span> à {v.orgName}</>
+            <>{v.clientName} doit <span className="amount nowrap">{formatEuros(v.totalDue)}</span> à {v.orgName}</>
           )}
         </h1>
         <p className="muted">Facture {v.invoiceNumber} du {formatDate(v.issueDate)}, échéance le {formatDate(v.dueDate)}</p>
+        {v.state === 'A_PAYER' && canPayOnline && <CheckoutButton token={token} label={`Payer maintenant ${formatEuros(v.totalDue)}`} />}
         {v.charges && (
           <dl className="breakdown">
             <dt>Restant dû sur la facture</dt>
@@ -93,7 +99,7 @@ export default async function DebtorPage({
         )}
       </div>
 
-      {v.state === 'SOLDEE' && <p className="card">Cette facture est réglée. Merci.</p>}
+      {v.state === 'SOLDEE' && <p className="notice row"><Icon name="check" /> Cette facture est réglée. Merci.</p>}
       {v.state === 'ECHEANCIER_DEMANDE' && <p className="card">Votre proposition a été transmise à {v.orgName}. Vous recevrez sa réponse par e-mail.</p>}
       {v.state === 'CONTESTEE' && (
         <p className="card">
@@ -119,12 +125,6 @@ export default async function DebtorPage({
 
       {open && (
         <>
-          {v.state === 'A_PAYER' && canPayOnline && (
-            <div className="card stack">
-              <h2>Payer en ligne</h2>
-              <CheckoutButton token={token} label={`Payer maintenant ${formatEuros(v.totalDue)}`} />
-            </div>
-          )}
           <div className="card stack">
             <h2>Payer par virement</h2>
             <Transfer v={v} />

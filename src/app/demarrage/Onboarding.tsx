@@ -25,14 +25,17 @@ export function Onboarding() {
 
   if (step === 'siren') {
     return (
-      <section className="card narrow">
+      <section className="card narrow stack">
         <p className="muted">Étape 1 sur 2</p>
         <h1>Votre entreprise</h1>
+        <p className="muted">Avec votre SIREN, nous retrouvons votre nom et votre adresse.</p>
         <form onSubmit={rechercher} className="stack">
+          <div className="field">
           <label htmlFor="siren">Numéro SIREN</label>
-          <input id="siren" inputMode="numeric" value={siren} onChange={(e) => setSiren(e.target.value)} required />
+          <input id="siren" placeholder="9 chiffres" inputMode="numeric" value={siren} onChange={(e) => setSiren(e.target.value)} required />
+          </div>
           {lookupError && <p role="alert" className="error">{lookupError}</p>}
-          <button type="submit" disabled={pending}>Continuer</button>
+          <button type="submit" disabled={pending} aria-busy={pending}>Continuer</button>
         </form>
       </section>
     );
@@ -40,7 +43,7 @@ export function Onboarding() {
 
   const needsConfirmation = !company || company.commercant === 'A_CONFIRMER';
   return (
-    <section className="card narrow">
+    <section className="card narrow stack">
       <p className="muted">Étape 2 sur 2</p>
       <h1>{company ? company.name : 'Quelques informations'}</h1>
       {!company && <p>Nous n'avons pas pu retrouver votre entreprise automatiquement : complétez ces champs.</p>}
@@ -55,38 +58,48 @@ export function Onboarding() {
           </>
         ) : (
           <>
-            <label htmlFor="name">Nom de l'entreprise</label>
-            <input id="name" name="name" required />
-            <label htmlFor="address">Adresse</label>
-            <input id="address" name="address" />
+            <div className="field">
+              <label htmlFor="name">Nom de l&apos;entreprise</label>
+              <input id="name" name="name" required />
+            </div>
+            <div className="field">
+              <label htmlFor="address">Adresse</label>
+              <input id="address" name="address" />
+            </div>
           </>
         )}
 
         {needsConfirmation ? (
           <fieldset>
             <legend>Votre entreprise est-elle commerçante (inscrite au registre du commerce) ?</legend>
-            <label><input type="radio" name="commercant" value="OUI" required /> Oui, elle est commerçante</label>
-            <label><input type="radio" name="commercant" value="NON" /> Non</label>
-            <label><input type="radio" name="commercant" value="A_CONFIRMER" /> Je ne sais pas</label>
+            <label className="choice"><input type="radio" name="commercant" value="OUI" required /> Oui, elle est commerçante</label>
+            <label className="choice"><input type="radio" name="commercant" value="NON" /> Non</label>
+            <label className="choice"><input type="radio" name="commercant" value="A_CONFIRMER" /> Je ne sais pas</label>
           </fieldset>
         ) : (
           <input type="hidden" name="commercant" value={company.commercant} />
         )}
 
+        <div className="field">
         <label htmlFor="paymentTermsDays">Délai de paiement habituel (jours)</label>
         <input id="paymentTermsDays" name="paymentTermsDays" type="number" min={0} max={60} defaultValue={30} />
+        </div>
+        <div className="field">
         <label htmlFor="contractRatePct">Taux de pénalité prévu dans vos conditions de vente (facultatif, en %)</label>
         <input id="contractRatePct" name="contractRatePct" type="number" step="0.01" min={0} />
+        </div>
 
         <fieldset>
           <legend>Le ton de vos relances</legend>
-          <label><input type="radio" name="tone" value="CORDIAL" defaultChecked /> Cordial</label>
-          <label><input type="radio" name="tone" value="NEUTRE" /> Neutre</label>
-          <label><input type="radio" name="tone" value="FERME" /> Ferme</label>
+          <div className="choices">
+          <label className="choice"><input type="radio" name="tone" value="CORDIAL" defaultChecked /> Cordial</label>
+          <label className="choice"><input type="radio" name="tone" value="NEUTRE" /> Neutre</label>
+          <label className="choice"><input type="radio" name="tone" value="FERME" /> Ferme</label>
+          </div>
         </fieldset>
 
         {error && <p role="alert" className="error">{error}</p>}
-        <button type="submit" disabled={submitting}>Activer Créancia</button>
+        <button type="submit" disabled={submitting} aria-busy={submitting}>Activer Créancia</button>
       </form>
     </section>
   );

@@ -19,6 +19,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
     "@auth/prisma-adapter": "^2.11.3",
+    "@fontsource-variable/geist": "^5.3.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "date-fns": "^4.4.0",

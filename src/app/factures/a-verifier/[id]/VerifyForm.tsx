@@ -79,15 +79,15 @@ export function VerifyForm(props: {
         </p>
       ) : (
         mustAck.length > 0 && (
-          <label className="row">
+          <label className="check">
             <input type="checkbox" required checked={ack} onChange={(e) => setAck(e.target.checked)} />
-            <span className="grow">J&apos;ai vérifié : c&apos;est une facture en euros, émise par mon entreprise.</span>
+            <span>J&apos;ai vérifié : c&apos;est une facture en euros, émise par mon entreprise.</span>
           </label>
         )
       )}
       {error && !exists && <p role="alert" className="error">{error}</p>}
-      <div className="row">
-        <button type="submit" disabled={pending}>{exists ? `Joindre à la facture ${number}` : 'Confirmer'}</button>
+      <div className="actions">
+        <button type="submit" disabled={pending} aria-busy={pending}>{exists ? `Joindre à la facture ${number}` : 'Confirmer'}</button>
         <button type="button" className="secondary" disabled={pending} onClick={() => startTransition(() => discardDraftAction(props.draftId))}>
           Écarter
         </button>

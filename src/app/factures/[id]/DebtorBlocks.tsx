@@ -1,3 +1,4 @@
+import { Submit } from '@/components/Submit';
 import { DISPUTE_LABELS } from '@/domain/dispute';
 import { Money } from '@/components/Money';
 import { installmentStatus } from '@/domain/plan';
@@ -50,7 +51,7 @@ export function DisputeCard({ d }: { d: DisputeBlock }) {
       )}
       <p className="muted">Les relances sont arrêtées. Réglez le différend avec votre client, puis reprenez les relances si la facture reste due.</p>
       <form action={resolveDisputeAction.bind(null, d.id)}>
-        <button type="submit">Litige résolu : reprendre les relances</button>
+        <Submit>Litige résolu : reprendre les relances</Submit>
       </form>
     </div>
   );
@@ -83,8 +84,8 @@ export function PlanCard({ p, error, today }: { p: PlanBlock; error: string | nu
       {p.status === 'EN_ATTENTE' && error && <p role="alert" className="error">{error}</p>}
       {p.status === 'EN_ATTENTE' && (
         <div className="row">
-          <form action={decidePlanAction.bind(null, p.id, 'accept')}><button type="submit">Accepter l&apos;échéancier</button></form>
-          <form action={decidePlanAction.bind(null, p.id, 'refuse')}><button type="submit" className="secondary">Refuser</button></form>
+          <form action={decidePlanAction.bind(null, p.id, 'accept')}><Submit>Accepter l&apos;échéancier</Submit></form>
+          <form action={decidePlanAction.bind(null, p.id, 'refuse')}><Submit className="secondary">Refuser</Submit></form>
         </div>
       )}
     </div>
