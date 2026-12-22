@@ -10,3 +10,4 @@ playwright-report/
 src/generated/
 .superpowers/
 config/commissaires.json
+sauvegardes/

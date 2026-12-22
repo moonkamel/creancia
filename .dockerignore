@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+.next
+.superpowers
+node_modules
+uploads
+sauvegardes
+test-results
+playwright-report
+src/generated
+tests
+docs
+config/commissaires.json
+*.tsbuildinfo

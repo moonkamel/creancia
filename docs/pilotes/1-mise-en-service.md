@@ -2,35 +2,64 @@
 
 À suivre dans l'ordre. Les étapes 1 à 5 installent le service, l'étape 6 le contrôle, l'étape 7 l'essaie avant d'inviter une entreprise.
 
-## 1. Serveur
-- Un serveur dans l'Union européenne, avec Node 22, PostgreSQL 16 et un disque conservé entre deux déploiements (`UPLOAD_DIR` contient les factures et les preuves).
-- Une adresse en https.
-- Deux programmes tournent en permanence et redémarrent seuls : `npm start` (le site) et `npm run worker` (relances et e-mails reçus). Un hébergement qui n'exécute que des pages à la demande ne convient pas.
-- Sauvegarde quotidienne chiffrée de la base **et** de `UPLOAD_DIR`. Faire une restauration d'essai avant le premier pilote.
+## 1. Serveur OVHcloud
+1. Dans l'espace client OVHcloud, commander un **VPS** avec **Ubuntu 24.04**, 8 Go de mémoire (4 Go au minimum) et un centre de données **en France**. Ajouter votre clé SSH à la commande. Vérifier que la sauvegarde automatique est incluse, sinon la prendre.
+2. Noter l'adresse IP du serveur. Dans la zone DNS du domaine, créer un enregistrement **A** `app` vers cette adresse. Ne créer un **AAAA** que si vous y mettez l'adresse IPv6 exacte du serveur.
+3. Avoir sous la main la clé d'API Brevo et l'adresse d'expédition (étape 4).
+
+Un « hébergement web » OVHcloud ne convient pas : le planificateur doit tourner en permanence.
 
 ## 2. Installation
+Se connecter au serveur (l'utilisateur est `ubuntu`) :
 ```bash
-npm ci
+ssh ubuntu@ADRESSE_IP
 ```
+Le dépôt est privé : créer une clé en lecture seule, puis l'ajouter sur GitHub dans *Settings › Deploy keys* du dépôt, sans cocher l'écriture.
 ```bash
-npx prisma migrate deploy
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 && cat ~/.ssh/id_ed25519.pub
 ```
+Récupérer le logiciel, une fois la version à installer fusionnée dans `main` :
 ```bash
-npm run db:seed
+sudo install -d -o ubuntu /opt/creancia && git clone git@github.com:moonkamel/creancia.git /opt/creancia
 ```
+Installer. Le script pose ses questions, crée les secrets, ouvre le pare-feu, démarre tout et lance le contrôle :
 ```bash
-npm run build
+sudo bash /opt/creancia/deploy/installer.sh
 ```
-Ne pas utiliser `npm ci --omit=dev` : le planificateur a besoin de `tsx`. Garder le dossier `src/` sur le serveur. Les variables sont décrites dans `.env.example`.
+Copier aussitôt `BACKUP_PASSPHRASE` dans un gestionnaire de mots de passe :
+```bash
+sudo grep BACKUP_PASSPHRASE /opt/creancia/.env
+```
+
+### Au quotidien
+| Besoin | Commande (dans `/opt/creancia`) |
+|---|---|
+| Installer une nouvelle version | `sudo bash deploy/mettre-a-jour.sh` |
+| Contrôler | `sudo bash deploy/commande.sh verifier` |
+| Voir le journal | `sudo bash deploy/commande.sh journal` |
+| Stopper toutes les relances | `sudo bash deploy/commande.sh arreter-relances` |
+| Sauvegarder maintenant | `sudo bash deploy/sauvegarder.sh` |
+| Restaurer | `sudo bash deploy/restaurer.sh sauvegardes/<fichier>` |
+
+Pour changer un réglage : `sudo nano .env`, puis relancer `sudo bash deploy/installer.sh`, qui garde les données.
+
+### Sauvegardes
+Chaque nuit à 2 h 30, heure du serveur, une archive chiffrée (base, pièces, réglages) est écrite dans `sauvegardes/` et gardée 14 jours. Elle est **sur le même serveur** : la sauvegarde du VPS par OVHcloud est donc indispensable, ou une copie ailleurs. Pour cette copie : installer `rclone`, le configurer pour le compte root (`sudo rclone config`) vers un stockage objet OVHcloud, puis renseigner `BACKUP_REMOTE` dans `.env`.
+
+Sur un nouveau serveur, installer d'abord, copier l'archive, puis :
+```bash
+sudo PHRASE='ANCIENNE_PHRASE' bash deploy/restaurer.sh /chemin/creancia-….tar.gpg
+```
+Faire une restauration d'essai avant le premier pilote.
 
 ## 3. Taux de référence
-Les taux sont dans `src/domain/official-rates.ts`. Deux fois par an, fin juin et fin décembre, compléter le semestre suivant puis relancer `npm run db:seed`. Le journal du planificateur prévient 15 jours avant.
+Les taux sont dans `src/domain/official-rates.ts`. Deux fois par an, fin juin et fin décembre, compléter le semestre suivant puis publier la nouvelle version (`deploy/mettre-a-jour.sh` enregistre les taux). Le journal du planificateur prévient 15 jours avant.
 
 **À faire maintenant** : le taux de l'intérêt légal du premier semestre 2027 n'avait pas paru au 22 décembre 2026. Sans lui, une entreprise qui n'a pas indiqué de taux de pénalité est calculée normalement (taux de la BCE + 10 points). Une entreprise qui en a indiqué un ne voit plus ses pénalités, et ses relances fermes et mises en demeure attendent.
 
 ## 4. Brevo
 1. Authentifier le domaine d'envoi (SPF, DKIM, DMARC), puis renseigner `MAIL_FROM` et `BREVO_API_KEY`.
-2. Créer `BREVO_WEBHOOK_TOKEN` avec `openssl rand -hex 32`.
+2. Relever `BREVO_WEBHOOK_TOKEN`, créé par l'installation, dans `/opt/creancia/.env`.
 3. Créer les deux webhooks. Remplacer le domaine et les deux secrets :
 ```bash
 curl https://api.brevo.com/v3/webhooks -H "api-key: $BREVO_API_KEY" -H "content-type: application/json" -d '{"type":"transactional","description":"Remises et rejets","url":"https://app.exemple.fr/api/brevo/webhook","events":["delivered","hardBounce","invalid","blocked"],"auth":{"type":"bearer","token":"LE_JETON"}}'
@@ -42,11 +71,11 @@ curl https://api.brevo.com/v3/webhooks -H "api-key: $BREVO_API_KEY" -H "content-
 
 ## 5. Stripe et commissaires
 - Stripe : suivre le README. Commencer avec une clé `sk_test_…`.
-- Commissaires de justice : remplir `config/commissaires.json`, puis `npm run commissaires -- config/commissaires.json`. Pour une créance entre commerçants, le commissaire doit exercer dans le ressort de la cour d'appel **du client débiteur** : prévoir un partenaire par ressort où les pilotes ont des clients. Le champ `office` s'affiche dans la liste : y mettre la ville.
+- Commissaires de justice : sur le serveur, remplir `config/commissaires.json` d'après l'exemple, puis `sudo bash deploy/commande.sh commissaires config/commissaires.json`. Pour une créance entre commerçants, le commissaire doit exercer dans le ressort de la cour d'appel **du client débiteur** : prévoir un partenaire par ressort où les pilotes ont des clients. Le champ `office` s'affiche dans la liste : y mettre la ville.
 
 ## 6. Contrôle
 ```bash
-npm run verifier
+sudo bash deploy/commande.sh verifier
 ```
 La commande ne modifie rien. Aucun point « BLOQUANT » ne doit rester.
 
@@ -62,9 +91,9 @@ La commande ne modifie rien. Aucun point « BLOQUANT » ne doit rester.
 | Signaler un litige depuis l'espace client | Relances arrêtées, dirigeant prévenu |
 | Envoyer un dossier à un commissaire fictif (votre adresse) | E-mail, fiche jointe et archive téléchargeable |
 
-Remettre ensuite les vraies clés Stripe, effacer l'entreprise d'essai, et relancer `npm run verifier`.
+Remettre ensuite les vraies clés Stripe, effacer l'entreprise d'essai, et relancer le contrôle.
 
 ## En cas de problème
-- **Tout arrêter** : arrêter `npm run worker`. Aucune relance ne part plus ; le site reste consultable.
+- **Tout arrêter** : `sudo bash deploy/commande.sh arreter-relances`. Aucune relance ne part plus ; le site reste consultable.
 - **Une seule entreprise** : page Relances, désactiver les relances automatiques.
-- **Revenir en arrière** : redéployer la version précédente et restaurer la sauvegarde. Les migrations ne se défont pas seules.
+- **Revenir en arrière** : restaurer la sauvegarde faite juste avant la mise à jour, après avoir remis la version précédente du logiciel. Les migrations ne se défont pas seules.

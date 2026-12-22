@@ -1,0 +1,71 @@
+# Services de production. Lancé par deploy/installer.sh ; les réglages sont dans ../.env.
+name: creancia
+
+x-app: &app
+  image: creancia:local
+  env_file: ../.env
+  environment:
+    DATABASE_URL: postgresql://creancia:${POSTGRES_PASSWORD}@db:5432/creancia
+    UPLOAD_DIR: /data
+  volumes: [pieces:/data]
+  init: true
+  restart: unless-stopped
+  logging: &logs
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: creancia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: creancia
+    volumes: [base:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U creancia"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logs
+
+  migrations:
+    <<: *app
+    build: ..
+    command: sh -c "npx prisma migrate deploy && npm run -s db:seed"
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  web:
+    <<: *app
+    depends_on:
+      migrations: { condition: service_completed_successfully }
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/connexion').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: node --import tsx src/worker.ts
+    depends_on:
+      migrations: { condition: service_completed_successfully }
+
+  # Seul service joignable depuis Internet ; obtient et renouvelle le certificat https.
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      DOMAINE: ${DOMAINE}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificats:/data
+    depends_on: [web]
+    restart: unless-stopped
+    logging: *logs
+
+volumes:
+  base:
+  pieces:
+  certificats:

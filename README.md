@@ -24,6 +24,8 @@ npm run dev
 
 Tout est dans `docs/pilotes/` : mise en service, points pour le juriste, données personnelles, déroulement. `npm run verifier` contrôle l'installation (rien n'est modifié) ; `npm run mesurer-lecture -- <dossier>` mesure la lecture automatique sur de vraies factures.
 
+`deploy/` installe tout sur un serveur Ubuntu (site, planificateur, base, https, sauvegardes) : `sudo bash deploy/installer.sh`. Mode d'emploi pour OVHcloud : `docs/pilotes/1-mise-en-service.md`.
+
 ## Faire entrer les factures
 
 Trois façons, sur la page « Importer des factures » : un tableau Excel (.xlsx) ou CSV, des factures en PDF ou en photo, ou une copie par e-mail. Un PDF ou un e-mail crée une **facture à vérifier** : elle ne compte dans aucun total et n'est jamais relancée avant la confirmation du dirigeant.
