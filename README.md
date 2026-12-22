@@ -16,9 +16,13 @@ cp .env.example .env   # puis renseigner AUTH_SECRET
 bash scripts/db-test.sh  # démarre PostgreSQL si besoin, crée les bases creancia et creancia_test
 npm run db:test:prepare # applique les migrations à la base de test
 npx prisma migrate dev
-npm run db:seed          # taux de référence : à renseigner dans prisma/seed.ts
+npm run db:seed          # taux de référence (src/domain/official-rates.ts), à compléter fin juin et fin décembre
 npm run dev
 ```
+
+## Préparer les pilotes
+
+Tout est dans `docs/pilotes/` : mise en service, points pour le juriste, données personnelles, déroulement. `npm run verifier` contrôle l'installation (rien n'est modifié) ; `npm run mesurer-lecture -- <dossier>` mesure la lecture automatique sur de vraies factures.
 
 ## Faire entrer les factures
 
@@ -28,7 +32,7 @@ Trois façons, sur la page « Importer des factures » : un tableau Excel (.xlsx
 - **Réception par e-mail** (facultatif) : choisir un **sous-domaine dédié**, par exemple `factures.creancia.fr`, faire pointer ses enregistrements MX vers Brevo (valeurs données dans la console Brevo) et le mettre dans `INBOUND_DOMAIN`. Ne pas toucher aux enregistrements MX du domaine principal.
 - **Webhook des e-mails entrants** : créer chez Brevo un webhook de type `inbound` (événement `inboundEmailProcessed`) vers `https://<domaine>/api/brevo/entrant`, avec l'authentification « Bearer » et le jeton `BREVO_WEBHOOK_TOKEN`. `BREVO_API_KEY` sert à télécharger les pièces.
 - **Planificateur obligatoire** : `npm run worker` traite les e-mails chaque minute. Sans lui, ils sont enregistrés mais jamais lus.
-- **À contrôler avec un premier e-mail réel** : le format envoyé par Brevo n'a pas pu être vérifié contre sa documentation. En cas d'écart, le journal affiche les noms de champs reçus ; tout est dans `parseInboundPayload` (`src/server/invoices/inbound.ts`).
+- **À contrôler avec un premier e-mail réel** : le code suit l'exemple de la documentation de Brevo, pas encore un envoi réel. En cas d'écart, le journal affiche les noms de champs reçus ; tout est dans `parseInboundPayload` (`src/server/invoices/inbound.ts`).
 - Un document d'un expéditeur inconnu n'est pas envoyé à l'IA sans l'accord du dirigeant.
 
 ## Relances automatiques
@@ -63,10 +67,10 @@ Les tests n'appellent jamais Stripe (fausse passerelle, webhooks signés localem
 
 ## Commissaire de justice et procédures
 
-- **Commissaires partenaires** : la liste est gérée par Créancia, jamais versionnée. Copier `config/commissaires.exemple.json` en `config/commissaires.json` (ignoré par git), le remplir, puis `npm run commissaires -- config/commissaires.json`. Les commissaires absents du fichier sont désactivés. Chaque entreprise choisit le sien dans les réglages.
+- **Commissaires partenaires** : la liste est gérée par Créancia, jamais versionnée. Copier `config/commissaires.exemple.json` en `config/commissaires.json` (ignoré par git), le remplir, puis `npm run commissaires -- config/commissaires.json`. Les commissaires absents du fichier sont désactivés. Chaque entreprise choisit le sien dans les réglages, et peut en choisir un autre pour un dossier : entre commerçants, il doit exercer dans le ressort de la cour d'appel du débiteur.
 - **Dossier** : depuis une facture prête (procédure sans juge, injonction de payer), « Préparer le dossier » montre les blocages, les avertissements et les pièces ; le dirigeant télécharge l'archive pour la relire, coche la confirmation et envoie. Le commissaire reçoit un e-mail avec l'archive et un lien `/k/…` valable 30 jours. Les relances s'arrêtent tant que la procédure est ouverte.
-- **Webhook Brevo** : déclarer l'URL `https://<domaine>/api/brevo/webhook` pour les événements `delivered`, `hard_bounce`, `invalid_email` et `blocked`, avec l'authentification « Bearer » et le jeton `BREVO_WEBHOOK_TOKEN`. Une relance remise devient une preuve de réception ; un rejet prévient le dirigeant.
-- **BODACC** : chaque client avec SIREN est contrôlé une fois par semaine par le moteur de relances ; une ouverture de procédure collective arrête les relances et prévient le dirigeant. `CREANCIA_BODACC=off` désactive ce contrôle (tests uniquement : ne jamais le laisser en production). Les noms de champs ont été écrits d'après la documentation : les vérifier une fois sur une vraie réponse, hors de cet environnement.
+- **Webhook Brevo** : déclarer l'URL `https://<domaine>/api/brevo/webhook` pour les événements `delivered`, `hardBounce`, `invalid` et `blocked` (noms à la création ; Brevo les envoie ensuite sous les noms `hard_bounce` et `invalid_email`), avec l'authentification « Bearer » et le jeton `BREVO_WEBHOOK_TOKEN`. Une relance remise devient une preuve de réception ; un rejet prévient le dirigeant.
+- **BODACC** : chaque client avec SIREN est contrôlé une fois par semaine par le moteur de relances ; une ouverture de procédure collective arrête les relances et prévient le dirigeant. `CREANCIA_BODACC=off` désactive ce contrôle (tests uniquement : ne jamais le laisser en production). Les noms de champs ont été vérifiés sur de vraies réponses le 22 décembre 2026.
 - **À faire valider par le juriste** : la remise d'une relance vaut-elle preuve de réception de la facture ; la mise en demeure conseillée mais non exigée avant la procédure sans juge ; le contenu de la fiche de synthèse transmise au commissaire.
 
 ## Tests
