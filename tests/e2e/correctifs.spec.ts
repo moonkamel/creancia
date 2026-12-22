@@ -3,7 +3,7 @@ import { loginAsNewCompany } from './session';
 
 async function importFixture(page: Page) {
   await page.goto('/import');
-  await page.getByLabel('Fichier CSV').setInputFiles('tests/fixtures/factures-excel-fr.csv');
+  await page.getByLabel('Fichier Excel ou CSV').setInputFiles('tests/fixtures/factures-excel-fr.csv');
   await page.getByRole('button', { name: 'Importer' }).click();
   await expect(page.getByRole('status')).toContainText('3 factures ajoutées');
   await page.goto('/');
@@ -40,7 +40,7 @@ test('réimport annonçant moins de paiements : rien n’est effacé sans confir
   await loginAsNewCompany(context, baseURL as string, { siren: '552032534' });
   const importPaid = async (paid: string) => {
     await page.goto('/import');
-    await page.getByLabel('Fichier CSV').setInputFiles({
+    await page.getByLabel('Fichier Excel ou CSV').setInputFiles({
       name: 'factures.csv', mimeType: 'text/csv',
       buffer: Buffer.from(`N° facture;Client;Date;Montant TTC;Déjà payé\nF-77;Dupont;01/09/2026;1000,00;${paid}\n`),
     });

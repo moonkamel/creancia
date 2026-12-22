@@ -6,7 +6,7 @@ test('du fichier de factures à la facture soldée', async ({ page, context, bas
 
   await page.goto('/');
   await page.getByRole('link', { name: 'Importer des factures' }).first().click();
-  await page.getByLabel('Fichier CSV').setInputFiles('tests/fixtures/factures-excel-fr.csv');
+  await page.getByLabel('Fichier Excel ou CSV').setInputFiles('tests/fixtures/factures-excel-fr.csv');
   await page.getByRole('button', { name: 'Importer' }).click();
   await expect(page.getByRole('status')).toContainText('3 factures ajoutées');
   await page.getByRole('link', { name: 'Voir le tableau de bord' }).click();

@@ -4,15 +4,34 @@ import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { formatEuros } from '@/domain/compose';
 import { decodeCsvBytes } from '@/server/import/decode';
+import { sheetsToCsv } from '@/server/import/excel';
 import { FIELD_LABELS, REQUIRED_FIELDS, type CsvField } from '@/server/import/fields';
 import { previewCsv, runImport, type Preview } from './actions';
 
 const FIELDS = Object.keys(FIELD_LABELS) as CsvField[];
 
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
 type Summary = Exclude<Awaited<ReturnType<typeof runImport>>, { error: string }>;
 
 function plural(n: number, one: string, many: string) {
   return `${n} ${n > 1 ? many : one}`;
+}
+
+/** Contenu CSV du fichier choisi, qu'il soit CSV ou Excel. */
+async function fileToCsv(file: File): Promise<string> {
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.xls')) {
+    throw new Error("Ce fichier est à l'ancien format Excel (.xls) : enregistrez-le au format .xlsx, puis réessayez.");
+  }
+  if (!name.endsWith('.xlsx')) return decodeCsvBytes(await file.arrayBuffer());
+  if (file.size > MAX_FILE_BYTES) throw new Error('Fichier trop volumineux (5 Mo au maximum).');
+  try {
+    const { default: readXlsx } = await import('read-excel-file/browser');
+    return sheetsToCsv((await readXlsx(file)) as Array<{ sheet: string; data: unknown[][] }>);
+  } catch {
+    throw new Error("Ce fichier Excel n'a pas pu être lu.");
+  }
 }
 
 export function Importer() {
@@ -28,7 +47,13 @@ export function Importer() {
     if (!file) return;
     setError(null);
     setSummary(null);
-    const content = decodeCsvBytes(await file.arrayBuffer());
+    setPreview(null);
+    let content: string;
+    try {
+      content = await fileToCsv(file);
+    } catch (err) {
+      return setError((err as Error).message);
+    }
     setText(content);
     startTransition(async () => {
       const res = await previewCsv(content);
@@ -51,8 +76,8 @@ export function Importer() {
 
   return (
     <div className="stack">
-      <label htmlFor="fichier">Fichier CSV</label>
-      <input id="fichier" type="file" accept=".csv,text/csv" onChange={onFile} />
+      <label htmlFor="fichier">Fichier Excel ou CSV</label>
+      <input id="fichier" type="file" accept=".csv,text/csv,.xls,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={onFile} />
       {error && <p role="alert" className="error">{error}</p>}
 
       {preview && !summary && (

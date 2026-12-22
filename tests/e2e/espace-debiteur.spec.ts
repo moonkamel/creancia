@@ -32,7 +32,7 @@ test("espace débiteur : échéancier, litige, paiement Stripe et arrêt des rel
   const boss = await loginAsNewCompany(context, baseURL as string, { siren: SIREN, iban: 'FR7630006000011234567890189' });
 
   await page.goto('/import');
-  await page.getByLabel('Fichier CSV').setInputFiles('tests/fixtures/factures-debiteur.csv');
+  await page.getByLabel('Fichier Excel ou CSV').setInputFiles('tests/fixtures/factures-debiteur.csv');
   await page.getByRole('button', { name: 'Importer' }).click();
   await expect(page.getByRole('status')).toContainText('3 factures ajoutées');
   await page.goto('/relances');

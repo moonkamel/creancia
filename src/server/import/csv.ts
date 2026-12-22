@@ -5,9 +5,9 @@ import type { Cents, ISODate } from '@/domain/types';
 import { recordAudit } from '@/server/audit';
 import { prisma } from '@/server/db';
 import { upsertInvoiceTx, type InvoiceUpsert } from '@/server/repos/invoices';
-import { FIELD_LABELS, REQUIRED_FIELDS, type CsvField } from './fields';
+import { FIELD_LABELS, guessMapping, REQUIRED_FIELDS, type CsvField } from './fields';
 
-export { FIELD_LABELS, REQUIRED_FIELDS, type CsvField };
+export { FIELD_LABELS, guessMapping, REQUIRED_FIELDS, type CsvField };
 
 export interface ParsedCsv {
   headers: string[];
@@ -28,41 +28,6 @@ export function parseCsv(text: string): ParsedCsv {
   const result = Papa.parse<string[]>(clean, { delimiter, skipEmptyLines: 'greedy' });
   const [headers = [], ...rows] = result.data;
   return { headers: headers.map((h) => h.trim()), rows };
-}
-
-function normalize(s: string): string {
-  return s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-/** Synonymes reconnus, du plus précis au plus général. */
-const SYNONYMS: Array<[CsvField, string[]]> = [
-  ['clientSiren', ['siren', 'siren client']],
-  ['clientEmail', ['email', 'e mail', 'mail', 'courriel', 'email client']],
-  ['dueDate', ['echeance', 'date d echeance', 'date echeance', 'date limite de paiement']],
-  ['alreadyPaid', ['paye', 'deja paye', 'deja regle', 'regle', 'montant regle', 'montant paye']],
-  ['amountTtc', ['montant ttc', 'ttc', 'total ttc', 'total', 'montant']],
-  ['issueDate', ['date', 'date facture', 'date de facture', 'date d emission']],
-  ['clientName', ['client', 'raison sociale', 'nom client', 'societe']],
-  ['number', ['n facture', 'no facture', 'numero', 'numero de facture', 'numero facture', 'facture', 'n']],
-];
-
-export function guessMapping(headers: string[]): Partial<Record<CsvField, number>> {
-  const mapping: Partial<Record<CsvField, number>> = {};
-  const used = new Set<number>();
-  const normalized = headers.map(normalize);
-  for (const [field, words] of SYNONYMS) {
-    const idx = normalized.findIndex((h, i) => !used.has(i) && words.includes(h));
-    if (idx >= 0) {
-      mapping[field] = idx;
-      used.add(idx);
-    }
-  }
-  return mapping;
 }
 
 export function parseFrenchAmount(s: string): Cents {

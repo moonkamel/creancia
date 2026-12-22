@@ -27,7 +27,7 @@ test('dossier pour le commissaire de justice : préparation, envoi, lien du comm
   await loginAsNewCompany(context, baseURL as string, { siren: SIREN, iban: 'FR7630006000011234567890189' });
 
   await page.goto('/import');
-  await page.getByLabel('Fichier CSV').setInputFiles('tests/fixtures/factures-procedure.csv');
+  await page.getByLabel('Fichier Excel ou CSV').setInputFiles('tests/fixtures/factures-procedure.csv');
   await page.getByRole('button', { name: 'Importer' }).click();
   await expect(page.getByRole('status')).toContainText('1 facture ajoutée');
   await page.goto('/');

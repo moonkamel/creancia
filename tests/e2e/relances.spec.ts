@@ -12,7 +12,7 @@ test('relances : préavis la veille, facture payée retirée, rappel envoyé', a
   const boss = await loginAsNewCompany(context, baseURL as string, { siren: '732829320', iban: 'FR7630006000011234567890189' });
 
   await page.goto('/import');
-  await page.getByLabel('Fichier CSV').setInputFiles('tests/fixtures/factures-relances.csv');
+  await page.getByLabel('Fichier Excel ou CSV').setInputFiles('tests/fixtures/factures-relances.csv');
   await page.getByRole('button', { name: 'Importer' }).click();
   await expect(page.getByRole('status')).toContainText('2 factures ajoutées');
 

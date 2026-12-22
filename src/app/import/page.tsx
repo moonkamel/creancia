@@ -8,7 +8,7 @@ export default async function ImportPage() {
   return (
     <section className="card">
       <h1>Importer des factures</h1>
-      <p>Déposez un fichier CSV exporté depuis votre logiciel de facturation ou Excel.</p>
+      <p>Déposez un tableau Excel ou CSV, par exemple un export de votre logiciel de facturation.</p>
       <Importer />
     </section>
   );
