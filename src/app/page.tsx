@@ -8,6 +8,7 @@ import { STEP_LABELS } from '@/domain/scenario';
 import { formatDate } from '@/lib/format';
 import { getDashboard, STAGE_LABELS, type InvoiceView } from '@/server/invoice-view';
 import { countDrafts } from '@/server/invoices/drafts';
+import { listInboundProblems } from '@/server/invoices/inbound';
 import { getReminderDashboard } from '@/server/reminders/status';
 import { requireOrganisation } from '@/server/session';
 import { InvoiceList } from './InvoiceList';
@@ -41,9 +42,9 @@ function Task({ href, icon, tone = '', title, children, testid }: { href: string
 export default async function Home() {
   const { organisation } = await requireOrganisation();
   const asOf = todayParis();
-  const [d, r, drafts] = await Promise.all([getDashboard(organisation.id, asOf), getReminderDashboard(organisation.id, asOf), countDrafts(organisation.id)]);
+  const [d, r, drafts, problems] = await Promise.all([getDashboard(organisation.id, asOf), getReminderDashboard(organisation.id, asOf), countDrafts(organisation.id), listInboundProblems(organisation.id)]);
   const split = moneySplit(d.invoices);
-  const others = drafts + r.plansToReview.length + r.openDisputes.length + r.prescriptionSoon.length + r.stoppedByPartialPayment.length;
+  const others = drafts + problems.length + r.plansToReview.length + r.openDisputes.length + r.prescriptionSoon.length + r.stoppedByPartialPayment.length;
   const empty = d.invoices.length === 0;
   const nothingToDo = !empty && r.active && others === 0 && r.toValidate.length === 0 && r.missingEmail === 0;
 
@@ -57,7 +58,7 @@ export default async function Home() {
         {!empty && <Link className="button wide-only" href="/import"><Icon name="plus" /> Importer des factures</Link>}
       </header>
 
-      {empty && drafts === 0 ? (
+      {empty && others === 0 ? (
         <div className="card empty">
           <Icon name="file" size={40} />
           <h2>Ajoutez vos premières factures</h2>
@@ -108,7 +109,7 @@ export default async function Home() {
         </div>
       )}
 
-      {(!r.active || r.toValidate.length > 0 || others > 0 || r.missingEmail > 0) && !(empty && drafts === 0) && (
+      {(!r.active || r.toValidate.length > 0 || others > 0 || r.missingEmail > 0) && !(empty && others === 0) && (
         <section className="stack">
           <h2>À faire</h2>
           {!r.active && (
@@ -143,6 +144,11 @@ export default async function Home() {
                   Paiement partiel reçu, relances arrêtées : il reste <Money cents={p.outstanding} />. Reprenez-les si le reste est dû.
                 </Task>
               ))}
+              {problems.length > 0 && (
+                <Task href="/factures/a-verifier" icon="mail" tone="bad" title={plural(problems.length, 'e-mail de factures non pris en entier', 'e-mails de factures non pris en entier')}>
+                  Certaines factures ne sont pas suivies : voyez lesquelles.
+                </Task>
+              )}
               {drafts > 0 && (
                 <Task testid="factures-a-verifier" href="/factures/a-verifier" icon="file" title={plural(drafts, 'facture à vérifier', 'factures à vérifier')}>
                   Aucune relance ne part avant votre confirmation.

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
-import { draftChecks, proposedValues, type DraftChecks, type DraftValues, type ReadInvoice } from '@/domain/draft';
+import { draftChecks, proposedValues, type DraftChecks, type DraftValues, type ExistingInvoice, type ReadInvoice } from '@/domain/draft';
 import { invoiceDataError } from '@/domain/invoice-rules';
 import { Prisma, type InvoiceDraft } from '@/generated/prisma/client';
 import { toReadInvoice, type ReadableFile, type ReadFn } from '@/server/ai/invoice-reader';
@@ -19,6 +19,9 @@ const MAX_PENDING = 200;
 /** Une lecture plus ancienne est tenue pour abandonnée (serveur arrêté). */
 const CLAIM_MS = 5 * 60_000;
 const PENDING: Array<'RECUE' | 'A_VERIFIER'> = ['RECUE', 'A_VERIFIER'];
+
+/** Au-delà, la lecture est tenue pour impossible : le document serait sinon repris sans fin. */
+const MAX_READS = 2;
 
 const READ_FAILED = 'Lecture automatique impossible : complétez les champs.';
 const NOT_FOUND = "Cette facture à vérifier n'existe plus.";
@@ -74,7 +77,7 @@ export async function receiveDraft(orgId: string, f: ReceivedFile, actor: string
   let draftId: string | null = null;
   try {
     if (existing) {
-      const reset = { readBy: null, readError: null, claimedAt: null, decidedAt: null, decidedBy: null };
+      const reset = { readAttempts: 0, readBy: null, readError: null, claimedAt: null, decidedAt: null, decidedBy: null };
       const { count } = await prisma.invoiceDraft.updateMany({ where: { id: existing.id, status: 'ECARTEE' }, data: { ...data, ...reset } });
       if (count === 1) draftId = existing.id;
     } else {
@@ -132,12 +135,14 @@ export async function readDraft(draftId: string, opts: { reader: ReadFn | null; 
   const claimedAt = opts.now ?? new Date();
   const free = { OR: [{ claimedAt: null }, { claimedAt: { lt: new Date(claimedAt.getTime() - CLAIM_MS) } }] };
   const readable = opts.allowAi ? { OR: [{ status: 'RECUE' as const }, { status: 'A_VERIFIER' as const, readBy: null }] } : { status: 'RECUE' as const };
-  const claimed = await prisma.invoiceDraft.updateMany({ where: { id: draftId, AND: [free, readable] }, data: { claimedAt } });
+  const claimed = await prisma.invoiceDraft.updateMany({ where: { id: draftId, AND: [free, readable] }, data: { claimedAt, readAttempts: { increment: 1 } } });
   if (claimed.count === 0) return;
   const draft = await prisma.invoiceDraft.findUniqueOrThrow({ where: { id: draftId } });
   let result: Reading;
   try {
-    result = await readDocument(draft, opts.reader, draft.senderKnown || opts.allowAi === true);
+    // Une lecture demandée par le dirigeant est toujours tentée.
+    const giveUp = draft.readAttempts > MAX_READS && !opts.allowAi;
+    result = giveUp ? notRead(READ_FAILED) : await readDocument(draft, opts.reader, draft.senderKnown || opts.allowAi === true);
   } catch (e) {
     console.error(`Lecture de la facture à vérifier ${draftId} :`, (e as Error).message);
     result = notRead(READ_FAILED);
@@ -165,8 +170,18 @@ export type DraftView = InvoiceDraft & {
   values: DraftValues;
   checks: DraftChecks;
   /** Facture déjà enregistrée sous le numéro lu. */
-  existing: { id: string; number: string } | null;
+  existing: ExistingInvoice | null;
+  /** Clients qui ont une adresse e-mail : ils seront relancés même si le champ reste vide. */
+  knownClients: Array<{ name: string; email: string }>;
 };
+
+/** Facture qui porte déjà ce numéro. */
+export async function existingInvoice(orgId: string, number: string): Promise<ExistingInvoice | null> {
+  const found = number
+    ? await prisma.invoice.findUnique({ where: { organisationId_number: { organisationId: orgId, number } }, select: { number: true, amountTtc: true, client: { select: { name: true } } } })
+    : null;
+  return found && { number: found.number, clientName: found.client.name, amountTtc: found.amountTtc };
+}
 
 export async function getDraft(orgId: string, draftId: string): Promise<DraftView | null> {
   const draft = await prisma.invoiceDraft.findFirst({ where: { id: draftId, organisationId: orgId }, include: { organisation: true } });
@@ -175,10 +190,13 @@ export async function getDraft(orgId: string, draftId: string): Promise<DraftVie
   const clients = await prisma.client.findMany({ where: { organisationId: orgId }, select: { name: true, siren: true, email: true } });
   const values = proposedValues(readOf(draft), organisation, clients);
   values.clientEmail ||= draft.suggestedClientEmail ?? '';
-  const existing = values.number
-    ? await prisma.invoice.findUnique({ where: { organisationId_number: { organisationId: orgId, number: values.number } }, select: { id: true, number: true } })
-    : null;
-  return { ...rest, values, checks: draftChecks(readOf(draft), organisation), existing };
+  return {
+    ...rest,
+    values,
+    checks: draftChecks(readOf(draft), organisation),
+    existing: await existingInvoice(orgId, values.number),
+    knownClients: clients.flatMap((c) => (c.email ? [{ name: c.name, email: c.email }] : [])),
+  };
 }
 
 /** Valeurs du formulaire → facture ; lève une `DraftError` lisible. */
@@ -227,7 +245,7 @@ async function decide(
   orgId: string,
   draftId: string,
   actor: string,
-  link: (tx: Prisma.TransactionClient, draft: InvoiceDraft & { organisation: { siren: string; paymentTermsDays: number } }) => Promise<string>,
+  link: (tx: Prisma.TransactionClient, draft: InvoiceDraft & { organisation: { name: string; siren: string; paymentTermsDays: number } }) => Promise<string>,
 ): Promise<{ invoiceId: string; done: boolean }> {
   return prisma.$transaction(async (tx) => {
     const { count } = await tx.invoiceDraft.updateMany({
@@ -259,14 +277,23 @@ async function findInvoice(tx: Prisma.TransactionClient, orgId: string, number: 
   return tx.invoice.findUnique({ where: { organisationId_number: { organisationId: orgId, number } }, select: { id: true } });
 }
 
+/** Avoir, facture d'un fournisseur… : rien n'est enregistré ni joint sans la case cochée. */
+function requireAck(draft: Parameters<Parameters<typeof decide>[3]>[1], ack: boolean): void {
+  if (!ack && draftChecks(readOf(draft), draft.organisation).mustAck.length) {
+    throw new DraftError('Cochez la case de vérification pour confirmer cette facture.');
+  }
+}
+
 /** Crée la facture à partir des valeurs vérifiées. Ne modifie jamais une facture existante. */
 export async function confirmDraft(orgId: string, draftId: string, values: DraftValues, ack: boolean, actor: string): Promise<DecisionResult> {
   const attempt = async (data: InvoiceUpsert) =>
     decide(orgId, draftId, actor, async (tx, draft) => {
-      if (!ack && draftChecks(readOf(draft), draft.organisation).mustAck.length) {
-        throw new DraftError('Cochez la case de vérification pour confirmer cette facture.');
-      }
+      requireAck(draft, ack);
       if (await findInvoice(tx, orgId, data.number)) throw new DraftError(alreadyExists(data.number));
+      const client = await tx.client.findUnique({ where: { organisationId_name: { organisationId: orgId, name: data.clientName } }, select: { siren: true } });
+      if (client?.siren && data.clientSiren && client.siren !== data.clientSiren) {
+        throw new DraftError(`Un client « ${data.clientName} » existe déjà avec un autre SIREN : précisez le nom (ville, par exemple).`);
+      }
       const { id, created } = await upsertInvoiceTx(tx, orgId, data);
       // Créée au même instant par ailleurs : l'erreur annule la mise à jour qui vient d'être faite.
       if (!created) throw new DraftError(alreadyExists(data.number));
@@ -291,9 +318,10 @@ export async function confirmDraft(orgId: string, draftId: string, values: Draft
 }
 
 /** Joint le document au dossier de la facture qui porte ce numéro, sans rien changer d'autre. */
-export async function attachDraft(orgId: string, draftId: string, number: string, actor: string): Promise<DecisionResult> {
+export async function attachDraft(orgId: string, draftId: string, number: string, ack: boolean, actor: string): Promise<DecisionResult> {
   try {
-    const { invoiceId, done } = await decide(orgId, draftId, actor, async (tx) => {
+    const { invoiceId, done } = await decide(orgId, draftId, actor, async (tx, draft) => {
+      requireAck(draft, ack);
       const invoice = await findInvoice(tx, orgId, number.trim());
       if (!invoice) throw new DraftError(`Aucune facture ne porte le numéro ${number.trim() || 'indiqué'}.`);
       return invoice.id;

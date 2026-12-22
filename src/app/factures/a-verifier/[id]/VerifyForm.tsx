@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import type { DraftChecks, DraftValues, UnconfirmedField } from '@/domain/draft';
+import type { DraftChecks, DraftValues, ExistingInvoice, UnconfirmedField } from '@/domain/draft';
+import { formatEuros } from '@/domain/compose';
 import { attachDraftAction, confirmDraftAction, discardDraftAction, type DecisionState } from '../actions';
 
 const FIELDS: Array<{ name: keyof DraftValues; label: string; type?: string; required?: boolean; inputMode?: 'decimal' | 'numeric' }> = [
@@ -20,17 +21,20 @@ export function VerifyForm(props: {
   values: DraftValues;
   checks: DraftChecks;
   unconfirmed: UnconfirmedField[];
-  /** Numéro d'une facture déjà enregistrée, s'il correspond à ce document. */
-  existingNumber: string | null;
+  /** Facture déjà enregistrée sous le numéro lu. */
+  existing: ExistingInvoice | null;
+  /** Clients dont l'adresse e-mail est déjà enregistrée. */
+  knownClients?: Array<{ name: string; email: string }>;
 }) {
   const [values, setValues] = useState(props.values);
   const [ack, setAck] = useState(false);
-  const [taken, setTaken] = useState(props.existingNumber);
+  const [taken, setTaken] = useState(props.existing);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const { mustAck, toCheck } = props.checks;
   const number = values.number.trim();
-  const exists = taken !== null && taken === number;
+  const knownEmail = props.knownClients?.find((c) => c.name === values.clientName.trim())?.email;
+  const exists = taken !== null && taken.number === number;
 
   function decide(action: () => Promise<DecisionState>) {
     setError(null);
@@ -39,7 +43,7 @@ export function VerifyForm(props: {
       const res = await action();
       if (!res) return;
       setError(res.error);
-      if (res.exists) setTaken(number);
+      if (res.exists) setTaken(res.exists);
     });
   }
 
@@ -48,7 +52,7 @@ export function VerifyForm(props: {
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();
-        decide(() => (exists ? attachDraftAction(props.draftId, number) : confirmDraftAction(props.draftId, values, ack)));
+        decide(() => (exists ? attachDraftAction(props.draftId, number, ack) : confirmDraftAction(props.draftId, values, ack)));
       }}
     >
       {[...mustAck, ...toCheck].length > 0 && (
@@ -71,19 +75,22 @@ export function VerifyForm(props: {
         </label>
       ))}
       {!values.clientEmail.trim() && !exists && (
-        <p className="muted">Sans adresse e-mail, cette facture ne pourra pas être relancée.</p>
-      )}
-      {exists ? (
-        <p className="callout">
-          La facture {number} est déjà enregistrée. Vous pouvez joindre ce document à son dossier : ses montants ne changeront pas.
+        <p className="muted break-anywhere">
+          {knownEmail
+            ? `Ce client est déjà enregistré : il sera relancé à ${knownEmail}. Pour l'éviter, mettez les relances en pause sur la fiche de la facture.`
+            : 'Sans adresse e-mail, cette facture ne pourra pas être relancée.'}
         </p>
-      ) : (
-        mustAck.length > 0 && (
+      )}
+      {exists && (
+        <p className="callout">
+          La facture {number} est déjà enregistrée ({taken.clientName}, {formatEuros(taken.amountTtc)}). Vous pouvez joindre ce document à son dossier : ses montants ne changeront pas.
+        </p>
+      )}
+      {mustAck.length > 0 && (
           <label className="check">
             <input type="checkbox" required checked={ack} onChange={(e) => setAck(e.target.checked)} />
             <span>J&apos;ai vérifié : c&apos;est une facture en euros, émise par mon entreprise.</span>
           </label>
-        )
       )}
       {error && !exists && <p role="alert" className="error">{error}</p>}
       <div className="actions">

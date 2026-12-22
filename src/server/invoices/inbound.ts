@@ -75,25 +75,41 @@ export interface InboundMail {
 const Mailbox = z.union([z.string(), z.object({ Address: z.string() }).transform((m) => m.Address)]);
 const Mailboxes = z.array(Mailbox).nullish().transform((l) => (l ?? []).map((a) => a.trim().toLowerCase()));
 
-const Payload = z.object({
-  items: z.array(
-    z.object({
-      MessageId: z.string().min(1),
-      From: Mailbox,
-      To: Mailboxes,
-      Cc: Mailboxes,
-      Recipients: Mailboxes,
-      Subject: z.string().nullish(),
-      Attachments: z
-        .array(z.object({ Name: z.string().nullish(), ContentType: z.string().nullish(), DownloadToken: z.string().min(1) }))
-        .nullish(),
-    }),
-  ),
+const Item = z.object({
+  MessageId: z.string().min(1),
+  From: Mailbox,
+  To: Mailboxes,
+  Cc: Mailboxes,
+  Recipients: Mailboxes,
+  Subject: z.string().nullish(),
+  Attachments: z
+    .array(z.object({ Name: z.string().nullish(), ContentType: z.string().nullish(), DownloadToken: z.string().min(1) }))
+    .nullish(),
 });
+const Payload = z.object({ items: z.array(z.unknown()) });
 
-/** Seule fonction qui connaît les noms de champs de Brevo. Lève une erreur si le corps n'a pas la forme attendue. */
+/** Les noms de champs suffisent à comprendre un changement de format ; jamais le contenu de l'e-mail. */
+export const fieldNames = (o: unknown): string => (o && typeof o === 'object' ? Object.keys(o).slice(0, 40).join(', ') : typeof o);
+const report = (what: string, item: unknown) => console.error(`[factures] e-mail entrant : ${what} ; clés reçues : ${fieldNames(item)}`);
+
+/**
+ * Seule fonction qui connaît les noms de champs de Brevo. Un élément mal formé est signalé et laissé de côté ;
+ * lève une erreur si aucun n'est lisible.
+ */
 export function parseInboundPayload(body: unknown): InboundMail[] {
-  return Payload.parse(body).items.map((m) => ({
+  const { items } = Payload.parse(body);
+  const read = items.flatMap((item) => {
+    const { data: m, success } = Item.safeParse(item);
+    if (!success) {
+      report('élément illisible', item);
+      return [];
+    }
+    if (![...m.Recipients, ...m.To, ...m.Cc].length) report('aucun destinataire trouvé', item);
+    if (m.Attachments === undefined) report('champ Attachments absent', item);
+    return [m];
+  });
+  if (items.length && !read.length) throw new Error('aucun e-mail lisible');
+  return read.map((m) => ({
     messageId: m.MessageId,
     sender: m.From.trim().toLowerCase(),
     recipients: [...new Set([...m.Recipients, ...m.To, ...m.Cc])],
@@ -115,7 +131,9 @@ export async function recordInbound(mails: InboundMail[]): Promise<void> {
   const domain = inboundDomain();
   if (!domain) return;
   for (const mail of mails) {
-    const orgs = await prisma.organisation.findMany({ where: { inboundAlias: { in: aliasesOf(mail, domain) } }, select: { id: true } });
+    const aliases = aliasesOf(mail, domain);
+    if (!aliases.length) console.error('[factures] e-mail entrant : aucun destinataire à une adresse de réception');
+    const orgs = await prisma.organisation.findMany({ where: { inboundAlias: { in: aliases } }, select: { id: true } });
     for (const { id: organisationId } of orgs) {
       const { count } = await prisma.inboundEmail.createMany({
         data: {
@@ -131,6 +149,15 @@ export async function recordInbound(mails: InboundMail[]): Promise<void> {
       if (count) await recordAudit(organisationId, 'e-mail', 'EMAIL_RECU', { pieces: mail.attachments.length });
     }
   }
+}
+
+/** E-mails non pris en entier, tant que le dirigeant n'en a pas pris note : la notification a pu se perdre. */
+export function listInboundProblems(orgId: string): Promise<InboundEmail[]> {
+  return prisma.inboundEmail.findMany({ where: { organisationId: orgId, problem: { not: null } }, orderBy: { receivedAt: 'desc' }, take: 20 });
+}
+
+export async function dismissInboundProblem(orgId: string, emailId: string): Promise<void> {
+  await prisma.inboundEmail.updateMany({ where: { id: emailId, organisationId: orgId }, data: { problem: null } });
 }
 
 // ─── Traitement ──────────────────────────────────────────────────────────
@@ -223,7 +250,7 @@ async function handleEmail(email: InboundEmail, opts: IncomingOptions): Promise<
     }
   }
   if (pdfs.length > MAX_PDFS) problems.push(`Cet e-mail contenait ${pdfs.length} factures : seules les ${MAX_PDFS} premières ont été prises.`);
-  await prisma.inboundEmail.update({ where: { id: email.id }, data: { status: 'TRAITE' } });
+  await prisma.inboundEmail.update({ where: { id: email.id }, data: { status: 'TRAITE', problem: problems.join('\n') || null } });
 
   if (problems.length) {
     await tellBoss(orgId, opts.transport, 'Des factures reçues par e-mail n’ont pas été prises', [
@@ -304,7 +331,7 @@ export async function processIncoming(opts: IncomingOptions): Promise<IncomingRe
       report.failed++;
       console.error(`[factures] e-mail ${email.id}, essai ${email.attempts + 1} :`, (e as Error).message);
       if (email.attempts < RETRY_MINUTES.length) continue;
-      await prisma.inboundEmail.update({ where: { id: email.id }, data: { status: 'ECHEC' } });
+      await prisma.inboundEmail.update({ where: { id: email.id }, data: { status: 'ECHEC', problem: "Nous n'avons pas pu récupérer les pièces de cet e-mail." } });
       await tellBoss(email.organisationId, opts.transport, 'Un e-mail de factures n’a pas pu être traité', [
         `Nous n'avons pas pu récupérer les pièces de l'e-mail ${quoted(email)} reçu de ${email.sender}.`,
         `Déposez ces factures ici : ${appUrl('/import')}`,

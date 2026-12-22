@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/brevo/entrant/route';
 import type { ReadFn } from '@/server/ai/invoice-reader';
 import { prisma } from '@/server/db';
-import { downloadAttachment, ensureInboundAddress, processIncoming, renewInboundAddress } from '@/server/invoices/inbound';
+import { downloadAttachment, dismissInboundProblem, ensureInboundAddress, listInboundProblems, processIncoming, renewInboundAddress } from '@/server/invoices/inbound';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
 import { createOrg, resetDb } from '../helpers/db';
 import { buildInvoicePdf, invoiceXml } from '../helpers/facture-pdf';
@@ -205,4 +205,47 @@ it('downloadAttachment : jeton encodé, clé dans l’en-tête, délai borné', 
   await downloadAttachment('a/b?c', spy);
   expect(calls[0][0]).toBe('https://api.brevo.com/v3/inbound/attachments/a%2Fb%3Fc');
   expect(calls[0][1]).toMatchObject({ headers: { 'api-key': 'cle-de-test' }, signal: expect.any(AbortSignal) });
+});
+
+describe('rien ne se perd en silence', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const failing: MailTransport = { async send() { throw new Error('clé révoquée'); } };
+
+  it('échec définitif et notification perdue : visible à l’écran jusqu’à ce que le dirigeant en prenne note', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    files = {};
+    await receive();
+    for (const min of [0, 10, 40, 200, 800]) await processIncoming({ now: later(min), reader, fetchImpl, transport: failing });
+    const [p] = await listInboundProblems(orgId);
+    expect(p).toMatchObject({ sender: BOSS, subject: 'Votre facture', problem: expect.stringContaining('récupérer les pièces') });
+    const other = (await createOrg({ siren: '552100554', name: 'Autre' })).id;
+    await dismissInboundProblem(other, p.id);
+    expect(await listInboundProblems(orgId)).toHaveLength(1);
+    await dismissInboundProblem(orgId, p.id);
+    expect(await listInboundProblems(orgId)).toEqual([]);
+  });
+
+  it('pièce refusée : la raison reste visible à l’écran', async () => {
+    files = { 'tok-1': new Uint8Array(10 * 1024 * 1024 + 1) };
+    await receive();
+    await run();
+    expect(await listInboundProblems(orgId)).toMatchObject([{ problem: '« facture.pdf » dépasse 10 Mo.' }]);
+  });
+
+  it('champs renommés par Brevo : signalés dans le journal, sans le contenu', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { To: _t, Cc: _c, Attachments: _a, ...rest } = mail();
+    expect((await post({ items: [{ ...rest, Destinataires: ['secret@x.fr'], Pieces: [] }] })).status).toBe(200);
+    const text = log.mock.calls.flat().join('\n');
+    expect(text).toMatch(/aucun destinataire/);
+    expect(text).toMatch(/Attachments absent/);
+    expect(text).toContain('Destinataires');
+    expect(text).not.toContain('secret@x.fr');
+  });
+
+  it('un élément mal formé n’empêche pas de recevoir les autres', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await post({ items: [{ Subject: 'sans identifiant' }, mail()] })).status).toBe(200);
+    expect(await prisma.inboundEmail.count()).toBe(1);
+  });
 });

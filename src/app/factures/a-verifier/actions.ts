@@ -2,16 +2,17 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import type { DraftValues } from '@/domain/draft';
+import type { DraftValues, ExistingInvoice } from '@/domain/draft';
 import { defaultReader } from '@/server/ai/invoice-reader';
 import { prisma } from '@/server/db';
 import {
-  attachDraft, confirmDraft, discardDraft, DraftError, listDrafts, readDraft, receiveDraft, type DecisionResult, type ReceiveOutcome,
+  attachDraft, confirmDraft, discardDraft, DraftError, existingInvoice, listDrafts, readDraft, receiveDraft, type DecisionResult, type ReceiveOutcome,
 } from '@/server/invoices/drafts';
+import { dismissInboundProblem } from '@/server/invoices/inbound';
 import { requireOrganisation } from '@/server/session';
 
 export type UploadResult = { draftId: string; outcome: ReceiveOutcome } | { error: string };
-export type DecisionState = { error: string; exists?: boolean };
+export type DecisionState = { error: string; exists?: ExistingInvoice };
 
 /** Un fichier par appel : le navigateur les envoie un à un et suit chacun. */
 export async function uploadInvoiceAction(formData: FormData): Promise<UploadResult> {
@@ -43,8 +44,8 @@ async function goNext(orgId: string, otherwise: string): Promise<never> {
 
 async function afterDecision(orgId: string, result: DecisionResult, number: string): Promise<DecisionState> {
   if ('invoiceId' in result) return goNext(orgId, `/factures/${result.invoiceId}`);
-  const exists = await prisma.invoice.count({ where: { organisationId: orgId, number } });
-  return { error: result.error, ...(exists ? { exists: true } : {}) };
+  const exists = await existingInvoice(orgId, number);
+  return { error: result.error, ...(exists ? { exists } : {}) };
 }
 
 export async function confirmDraftAction(draftId: string, values: DraftValues, ack: boolean): Promise<DecisionState> {
@@ -53,9 +54,9 @@ export async function confirmDraftAction(draftId: string, values: DraftValues, a
   return afterDecision(organisation.id, result, String(values.number).trim());
 }
 
-export async function attachDraftAction(draftId: string, number: string): Promise<DecisionState> {
+export async function attachDraftAction(draftId: string, number: string, ack: boolean): Promise<DecisionState> {
   const { user, organisation } = await requireOrganisation();
-  const result = await attachDraft(organisation.id, draftId, String(number), user.email);
+  const result = await attachDraft(organisation.id, draftId, String(number), ack === true, user.email);
   return afterDecision(organisation.id, result, String(number).trim());
 }
 
@@ -71,4 +72,12 @@ export async function readDraftAction(draftId: string): Promise<void> {
   const own = await prisma.invoiceDraft.count({ where: { id: draftId, organisationId: organisation.id } });
   if (own) await readDraft(draftId, { reader: defaultReader(), allowAi: true });
   revalidatePath(`/factures/a-verifier/${draftId}`);
+}
+
+/** Le dirigeant a pris note d'un e-mail non traité. */
+export async function dismissInboundProblemAction(emailId: string): Promise<void> {
+  const { organisation } = await requireOrganisation();
+  await dismissInboundProblem(organisation.id, emailId);
+  revalidatePath('/');
+  revalidatePath('/factures/a-verifier');
 }

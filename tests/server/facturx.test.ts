@@ -60,3 +60,11 @@ describe('parseFacturX', () => {
     expect(parseFacturX(xml)).toBeNull();
   });
 });
+
+it('émetteur identifié par son seul numéro de TVA : SIREN retrouvé', () => {
+  const xml = invoiceXml().replace(
+    /<ram:SpecifiedLegalOrganization>[\s\S]*?<\/ram:SpecifiedLegalOrganization>/,
+    '<ram:SpecifiedTaxRegistration><ram:ID schemeID="FC">12</ram:ID></ram:SpecifiedTaxRegistration><ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">FR32552100554</ram:ID></ram:SpecifiedTaxRegistration>',
+  );
+  expect(parseFacturX(xml)?.sellerSiren).toBe('552100554');
+});

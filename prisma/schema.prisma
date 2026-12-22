@@ -442,6 +442,8 @@ model InvoiceDraft {
   read                 Json?
   readError            String?
   claimedAt            DateTime?
+  /// Lectures commencées : au-delà de deux, le document est complété à la main.
+  readAttempts         Int          @default(0)
   invoiceId            String?
   invoice              Invoice?     @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   createdAt            DateTime     @default(now())
@@ -464,6 +466,8 @@ model InboundEmail {
   attachments    Json
   status         InboundStatus @default(RECU)
   attempts       Int           @default(0)
+  /// Ce que le dirigeant doit savoir (échec, pièces refusées) ; vidé quand il en a pris note.
+  problem        String?
   nextAttemptAt  DateTime      @default(now())
   receivedAt     DateTime      @default(now())
 

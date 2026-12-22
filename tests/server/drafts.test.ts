@@ -186,7 +186,7 @@ describe('confirmDraft', () => {
     const other = (await createOrg({ siren: '552100554', name: 'Autre' })).id;
     expect(await getDraft(other, id)).toBeNull();
     expect(await confirmDraft(other, id, v, true, ACTOR)).toHaveProperty('error');
-    expect(await attachDraft(other, id, 'F-5001', ACTOR)).toHaveProperty('error');
+    expect(await attachDraft(other, id, 'F-5001', false, ACTOR)).toHaveProperty('error');
     await discardDraft(other, id, ACTOR);
     expect((await getDraft(orgId, id))!.status).toBe('A_VERIFIER');
     expect(await prisma.invoice.count()).toBe(0);
@@ -198,14 +198,14 @@ describe('attachDraft et discardDraft', () => {
     const first = await draftFrom();
     const { invoiceId } = (await confirmDraft(orgId, first, await valuesOf(first), false, ACTOR)) as { invoiceId: string };
     const id = await draftFrom({ total: '5000.00' }, { source: 'EMAIL' });
-    expect(await attachDraft(orgId, id, 'F-5001', ACTOR)).toEqual({ invoiceId });
+    expect(await attachDraft(orgId, id, 'F-5001', false, ACTOR)).toEqual({ invoiceId });
     const invoice = await prisma.invoice.findFirstOrThrow({ include: { proofPieces: { orderBy: { createdAt: 'asc' } } } });
     expect(invoice.amountTtc).toBe(120000);
     expect(invoice.proofPieces.map((p) => p.source)).toEqual(['IMPORT_PDF', 'IMPORT_EMAIL']);
-    expect(await attachDraft(orgId, id, 'F-5001', ACTOR)).toEqual({ invoiceId });
+    expect(await attachDraft(orgId, id, 'F-5001', false, ACTOR)).toEqual({ invoiceId });
     expect(await prisma.proofPiece.count()).toBe(2);
   });
-  it('numéro inconnu : rien à joindre', async () => expect(await attachDraft(orgId, await draftFrom(), 'F-404', ACTOR)).toHaveProperty('error'));
+  it('numéro inconnu : rien à joindre', async () => expect(await attachDraft(orgId, await draftFrom(), 'F-404', false, ACTOR)).toHaveProperty('error'));
   it('écarter supprime le fichier et les données lues ; un nouveau dépôt la rouvre, pas un e-mail', async () => {
     const bytes = await buildInvoicePdf({ text: 'Facture', xml: invoiceXml() });
     const { draftId } = await receiveDraft(orgId, pdf(bytes), ACTOR);
@@ -242,4 +242,31 @@ it('adresse du client proposée par l’e-mail, sauf si le client est déjà con
   expect((await valuesOf(id)).clientEmail).toBe('jean@dupont.fr');
   await prisma.client.create({ data: { organisationId: orgId, name: 'Dupont BTP', siren: '552100554', email: 'compta@dupont.fr' } });
   expect((await valuesOf(id)).clientEmail).toBe('compta@dupont.fr');
+});
+
+describe('corrections de la relecture', () => {
+  const VALUES: DraftValues = { number: 'F-9001', clientName: 'Carrefour City', clientSiren: '', clientEmail: '', issueDate: '2026-10-01', dueDate: '2026-10-31', amountTtc: '100,00', alreadyPaid: '' };
+
+  it('joindre une facture fournisseur au dossier d’une facture : la case est aussi exigée', async () => {
+    await prisma.client.create({ data: { organisationId: orgId, name: 'X', invoices: { create: { organisationId: orgId, number: 'F-5001', issueDate: '2026-10-01', dueDate: '2026-10-31', amountTtc: 100 } } } });
+    const id = await draftFrom({ sellerId: '552100554', sellerName: 'Bois & Co' });
+    expect(await attachDraft(orgId, id, 'F-5001', false, ACTOR)).toEqual({ error: expect.stringContaining('Cochez la case') });
+    expect(await prisma.proofPiece.count()).toBe(0);
+    expect(await attachDraft(orgId, id, 'F-5001', true, ACTOR)).toHaveProperty('invoiceId');
+  });
+
+  it('même nom de client, autre SIREN : refusé, le client existant ne change pas', async () => {
+    await prisma.client.create({ data: { organisationId: orgId, name: 'Carrefour City', siren: '552100554', email: 'a@city.fr' } });
+    const res = await confirmDraft(orgId, await draftFrom(), { ...VALUES, clientSiren: '732829320' }, true, ACTOR);
+    expect(res).toEqual({ error: 'Un client « Carrefour City » existe déjà avec un autre SIREN : précisez le nom (ville, par exemple).' });
+    expect(await prisma.client.findFirstOrThrow()).toMatchObject({ siren: '552100554', email: 'a@city.fr' });
+    expect(await prisma.invoice.count()).toBe(0);
+  });
+
+  it('lecture interrompue deux fois : à compléter à la main, sans troisième essai', async () => {
+    const { draftId } = await receiveDraft(orgId, pdf(await buildInvoicePdf({ text: 'Facture', xml: invoiceXml() })), ACTOR);
+    await prisma.invoiceDraft.update({ where: { id: draftId }, data: { readAttempts: 2 } });
+    await readDraft(draftId, { reader });
+    expect(await getDraft(orgId, draftId)).toMatchObject({ status: 'A_VERIFIER', readBy: null, readError: expect.stringContaining('complétez les champs') });
+  });
 });

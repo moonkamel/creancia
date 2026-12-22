@@ -73,13 +73,14 @@ describe('actions', () => {
   it('numéro saisi déjà utilisé : l’écran propose de joindre le document', async () => {
     const [a, b] = [await draft(), await draft(invoiceXml({ number: 'F-5002' }))];
     await confirmDraftAction(a, values, false).catch(() => undefined);
-    expect(await confirmDraftAction(b, values, false)).toEqual({ error: expect.stringContaining('existe déjà'), exists: true });
+    expect(await confirmDraftAction(b, values, false)).toEqual({ error: expect.stringContaining('existe déjà'), exists: { number: 'F-5001', clientName: 'Dupont BTP', amountTtc: 120000 } });
   });
 });
 
 describe('formulaire de vérification', () => {
+  const EXISTING = { number: 'F-5001', clientName: 'Garage Martin', amountTtc: 480000 };
   const render = (over: object = {}) =>
-    renderToStaticMarkup(createElement(VerifyForm, { draftId: 'd1', values, checks: { mustAck: [], toCheck: [] }, unconfirmed: [], existingNumber: null, ...over }));
+    renderToStaticMarkup(createElement(VerifyForm, { draftId: 'd1', values, checks: { mustAck: [], toCheck: [] }, unconfirmed: [], existing: null, ...over }));
 
   it('rien à signaler : pas de case à cocher', () => {
     const html = render();
@@ -102,8 +103,16 @@ describe('formulaire de vérification', () => {
   it('sans e-mail du client : conséquence expliquée', () =>
     expect(render({ values: { ...values, clientEmail: '' } })).toContain('Sans adresse e-mail, cette facture ne pourra pas être relancée.'));
   it('facture déjà enregistrée : proposer de joindre plutôt que confirmer', () => {
-    const html = render({ existingNumber: 'F-5001' });
+    const html = render({ existing: EXISTING });
     expect(html).toContain('Joindre à la facture F-5001');
     expect(html).not.toContain('Confirmer');
+    expect(html).toContain('Garage Martin');
+  });
+  it('facture déjà enregistrée et document douteux : la case reste demandée', () =>
+    expect(render({ existing: EXISTING, checks: { mustAck: ['Avoir.'], toCheck: [] } })).toContain('type="checkbox"'));
+  it('e-mail vidé mais client déjà connu : dire à quelle adresse il sera relancé', () => {
+    const html = render({ values: { ...values, clientEmail: '' }, knownClients: [{ name: 'Dupont BTP', email: 'jean@dupont.fr' }] });
+    expect(html).toContain('sera relancé à jean@dupont.fr');
+    expect(html).not.toContain('ne pourra pas être relancée');
   });
 });

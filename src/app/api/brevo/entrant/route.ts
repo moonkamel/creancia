@@ -1,4 +1,4 @@
-import { parseInboundPayload, recordInbound, type InboundMail } from '@/server/invoices/inbound';
+import { fieldNames, parseInboundPayload, recordInbound, type InboundMail } from '@/server/invoices/inbound';
 import { sameToken } from '@/server/webhook-auth';
 
 export const dynamic = 'force-dynamic';
@@ -23,10 +23,7 @@ export async function POST(req: Request): Promise<Response> {
     body = JSON.parse(text);
     mails = parseInboundPayload(body);
   } catch {
-    // Les noms de champs suffisent à comprendre un changement de format ; jamais le contenu de l'e-mail.
-    const keys = (o: unknown) => (o && typeof o === 'object' ? Object.keys(o).slice(0, 40).join(', ') : typeof o);
-    const first = (body as { items?: unknown[] } | undefined)?.items?.[0];
-    console.error(`[factures] e-mail entrant illisible ; clés : ${keys(body)}${first ? ` ; premier élément : ${keys(first)}` : ''}`);
+    console.error(`[factures] e-mail entrant illisible ; clés : ${fieldNames(body)}`);
     return new Response('Corps illisible.', { status: 400 });
   }
   await recordInbound(mails);

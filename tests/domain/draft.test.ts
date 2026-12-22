@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from 'vitest';
 import { draftChecks, proposedValues, type ReadInvoice } from '@/domain/draft';
 
-const org = { siren: '732829320', paymentTermsDays: 30 };
+const org = { name: 'SARL Atelier Vert', siren: '732829320', paymentTermsDays: 30 };
 const base: ReadInvoice = {
   kind: 'FACTURE', number: 'F-5001', currency: 'EUR', issueDate: '2026-10-01', dueDate: '2026-10-31',
   amountTtc: 120000, alreadyPaid: 0, sellerName: 'Atelier Vert', sellerSiren: '732829320', buyerName: 'Dupont BTP',
@@ -17,9 +17,14 @@ describe('draftChecks', () => {
   test('facture fournisseur sans SIREN d’émetteur, mais adressée à l’entreprise', () =>
     expect(draftChecks({ ...base, sellerSiren: null, sellerName: 'Bois & Co', buyerSiren: '732829320' }, org).mustAck)
       .toEqual(['Cette facture semble émise par Bois & Co, pas par votre entreprise.']));
-  test('émetteur sans SIREN : à vérifier', () =>
-    expect(draftChecks({ ...base, sellerSiren: null, sellerName: 'Bois & Co' }, org))
-      .toEqual({ mustAck: [], toCheck: ['Émetteur lu : Bois & Co. Vérifiez que cette facture vient bien de votre entreprise.'] }));
+  test('émetteur sans SIREN, sous un autre nom : case obligatoire', () =>
+    expect(draftChecks({ ...base, sellerSiren: null, sellerName: 'Google Ireland' }, org).mustAck)
+      .toEqual(['Cette facture semble émise par Google Ireland, pas par votre entreprise.']));
+  test('émetteur sans SIREN, sous le nom de l’entreprise : rien à signaler', () =>
+    expect(draftChecks({ ...base, sellerSiren: null, sellerName: 'ATELIER VERT' }, org)).toEqual({ mustAck: [], toCheck: [] }));
+  test('émetteur non lu, facture adressée au nom de l’entreprise : case obligatoire', () =>
+    expect(draftChecks({ ...base, sellerSiren: null, sellerName: null, buyerSiren: null, buyerName: 'Atelier Vert' }, org).mustAck)
+      .toEqual(['Cette facture semble émise par une autre entreprise, pas par votre entreprise.']));
   test('avoir', () => expect(draftChecks({ ...base, kind: 'AVOIR' }, org).mustAck)
     .toEqual(['Ce document semble être un avoir, pas une facture à encaisser.']));
   test('ni facture ni avoir', () => expect(draftChecks({ ...base, kind: 'AUTRE' }, org).mustAck)

@@ -43,6 +43,17 @@ function siren(node: Node): string | null {
   return isValidSiren(candidate) ? candidate : null;
 }
 
+/** SIREN de l'entreprise, sinon celui que contient son numéro de TVA français. */
+function partySiren(party: Node): string | null {
+  const direct = siren(at(party, 'SpecifiedLegalOrganization', 'ID'));
+  if (direct) return direct;
+  for (const registration of list(at(party, 'SpecifiedTaxRegistration'))) {
+    const vat = /^FR[0-9A-Z]{2}(\d{9})$/i.exec((text(at(registration, 'ID')) ?? '').replace(/\s/g, ''));
+    if (vat && isValidSiren(vat[1])) return vat[1];
+  }
+  return null;
+}
+
 function kind(code: string | null): ReadInvoice['kind'] {
   if (code === null) return null;
   if (['381', '261'].includes(code)) return 'AVOIR';
@@ -89,9 +100,9 @@ export function parseFacturX(xml: string): ReadInvoice | null {
     amountTtc,
     alreadyPaid: amount(at(totals, 'TotalPrepaidAmount')),
     sellerName: text(at(seller, 'Name')),
-    sellerSiren: siren(at(seller, 'SpecifiedLegalOrganization', 'ID')),
+    sellerSiren: partySiren(seller),
     buyerName: text(at(buyer, 'Name')),
-    buyerSiren: siren(at(buyer, 'SpecifiedLegalOrganization', 'ID')),
+    buyerSiren: partySiren(buyer),
     buyerEmail: email(buyer),
     unconfirmed: [],
   };

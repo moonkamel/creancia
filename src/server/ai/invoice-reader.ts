@@ -111,8 +111,9 @@ function printedAmount(s: string): Cents {
   return parseFrenchAmount(v);
 }
 
+/** SIREN, SIRET ou n° de TVA français (« FR » + clé de deux caractères + SIREN). */
 function siren(s: string): string | null {
-  const digits = s.replace(/\D/g, '');
+  const digits = s.replace(/^\s*FR\s*[0-9A-Z]{2}(?=(\s*\d){9}\s*$)/i, '').replace(/\D/g, '');
   const candidate = digits.length === 14 ? digits.slice(0, 9) : digits;
   return isValidSiren(candidate) ? candidate : null;
 }

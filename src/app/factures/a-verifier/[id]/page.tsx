@@ -5,7 +5,7 @@ import { Submit } from '@/components/Submit';
 import type { ReadInvoice } from '@/domain/draft';
 import { countDrafts, getDraft } from '@/server/invoices/drafts';
 import { requireOrganisation } from '@/server/session';
-import { readDraftAction } from '../actions';
+import { discardDraftAction, readDraftAction } from '../actions';
 import { VerifyForm } from './VerifyForm';
 
 export const dynamic = 'force-dynamic';
@@ -38,6 +38,11 @@ export default async function VerifyPage({ params }: { params: Promise<{ id: str
           <div><Submit className="secondary">Lire cette facture</Submit></div>
         </form>
       )}
+      {draft.status === 'RECUE' && (
+        <form action={discardDraftAction.bind(null, id)}>
+          <Submit className="quiet">Écarter ce document</Submit>
+        </form>
+      )}
       <div className="verify">
         <div className="stack">
           <a className="button secondary" href={file} target="_blank" rel="noopener"><Icon name="file" /> Ouvrir le document</a>
@@ -56,7 +61,8 @@ export default async function VerifyPage({ params }: { params: Promise<{ id: str
               values={draft.values}
               checks={draft.checks}
               unconfirmed={(draft.read as unknown as ReadInvoice | null)?.unconfirmed ?? []}
-              existingNumber={draft.existing?.number ?? null}
+              existing={draft.existing}
+              knownClients={draft.knownClients}
             />
           </div>
         )}

@@ -33,6 +33,13 @@ export interface DraftValues {
   alreadyPaid: string;
 }
 
+/** Facture déjà enregistrée sous le même numéro. */
+export interface ExistingInvoice {
+  number: string;
+  clientName: string;
+  amountTtc: Cents;
+}
+
 export interface DraftChecks {
   /** Le dirigeant doit cocher la case de vérification pour confirmer. */
   mustAck: string[];
@@ -45,17 +52,32 @@ const UNCONFIRMED_LABELS: Record<UnconfirmedField, string> = {
   alreadyPaid: 'Montant déjà payé',
 };
 
-export function draftChecks(read: ReadInvoice | null, org: { siren: string; paymentTermsDays: number }): DraftChecks {
+const sameNameKey = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+const LEGAL_FORMS = /\b(sarl|eurl|sasu|sas|sa|sci|snc|scop|ei|eirl|societe)\b/g;
+/** Même entreprise, à la forme juridique près (« SARL Atelier Vert » et « Atelier Vert »). */
+const sameCompany = (a: string, b: string) => {
+  const key = (s: string) => sameNameKey(s).replace(LEGAL_FORMS, '').replace(/ +/g, ' ').trim() || sameNameKey(s);
+  return key(a) === key(b);
+};
+
+/** Sans SIREN d'émetteur, le nom décide : dans le doute, le dirigeant confirme que la facture est la sienne. */
+function issuedByOther(read: ReadInvoice, org: { name: string; siren: string }): boolean {
+  if (read.sellerSiren) return read.sellerSiren !== org.siren;
+  if (read.buyerSiren === org.siren) return true;
+  if (read.sellerName) return !sameCompany(read.sellerName, org.name);
+  return read.buyerName !== null && sameCompany(read.buyerName, org.name);
+}
+
+export function draftChecks(read: ReadInvoice | null, org: { name: string; siren: string; paymentTermsDays: number }): DraftChecks {
   const mustAck: string[] = [];
   const toCheck: string[] = [];
   if (!read) return { mustAck, toCheck };
   if (read.kind === 'AVOIR') mustAck.push('Ce document semble être un avoir, pas une facture à encaisser.');
   if (read.kind === 'AUTRE') mustAck.push('Ce document ne semble pas être une facture.');
-  const fromSomeoneElse = read.sellerSiren ? read.sellerSiren !== org.siren : read.buyerSiren === org.siren;
-  if (fromSomeoneElse) {
+  if (issuedByOther(read, org)) {
     mustAck.push(`Cette facture semble émise par ${read.sellerName ?? 'une autre entreprise'}, pas par votre entreprise.`);
-  } else if (!read.sellerSiren && read.sellerName) {
-    toCheck.push(`Émetteur lu : ${read.sellerName}. Vérifiez que cette facture vient bien de votre entreprise.`);
   }
   if (read.currency && read.currency !== 'EUR') mustAck.push(`Cette facture semble libellée en ${read.currency}, pas en euros.`);
   if (!read.dueDate) toCheck.push(`Échéance non trouvée : calculée avec votre délai habituel (${org.paymentTermsDays} jours).`);
@@ -64,9 +86,6 @@ export function draftChecks(read: ReadInvoice | null, org: { siren: string; paym
   }
   return { mustAck, toCheck };
 }
-
-const sameNameKey = (s: string) =>
-  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 const euros = (c: Cents | null) => (c === null ? '' : (c / 100).toFixed(2).replace('.', ','));
 

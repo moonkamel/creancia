@@ -32,6 +32,8 @@ describe('toReadInvoice', () => {
     expect(toReadInvoice({ ...raw, alreadyPaid: '300,00' }, TEXT)).toMatchObject({ alreadyPaid: 30000, unconfirmed: ['alreadyPaid'] });
     expect(toReadInvoice({ ...raw, alreadyPaid: '0,00' }, TEXT).unconfirmed).toEqual([]);
   });
+  it('numéro de TVA français : le SIREN en est extrait', () =>
+    expect(toReadInvoice({ ...raw, sellerSiren: 'FR 32 552100554' }, TEXT).sellerSiren).toBe('552100554'));
   it('numéro contenu dans un autre : non confirmé', () => expect(toReadInvoice({ ...raw, number: '500' }, TEXT).unconfirmed).toEqual(['number']));
   it('valeurs illisibles : null, jamais devinées', () =>
     expect(toReadInvoice({ ...raw, issueDate: 'octobre', dueDate: '2026-02-31', amountTtc: 'mille', sellerSiren: '732829321', buyerEmail: 'n/a', number: ' ' }, TEXT)).toMatchObject({
