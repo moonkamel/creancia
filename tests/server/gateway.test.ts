@@ -77,6 +77,19 @@ describe('stripeGateway', () => {
     expect(calls[1].params).toMatchObject({ starting_after: 'cs_b' });
   });
 
+  it('listPendingDebits : garde les prélèvements en traitement, écarte les payés et les refusés', async () => {
+    const { stripe, calls } = fakeStripe([{
+      data: [
+        { ...session('cs_ok', true, 1), payment_intent: { status: 'succeeded' } },
+        { ...session('cs_wait', false, 2), payment_intent: { status: 'processing' } },
+        { ...session('cs_ko', false, 3), payment_intent: { status: 'requires_payment_method' } },
+      ],
+      has_more: false,
+    }]);
+    expect(await stripeGateway(stripe).listPendingDebits('acct_1', new Date(0))).toEqual([{ sessionId: 'cs_wait', invoiceId: 'inv_1' }]);
+    expect(calls[0].params).toMatchObject({ expand: ['data.payment_intent'] });
+  });
+
   it("createAccount : compte Connect français dont l'entreprise paie les frais", async () => {
     const { stripe, calls } = fakeStripe();
     expect(await stripeGateway(stripe).createAccount({ email: 'marie@atelier.fr', name: 'Atelier Vert' })).toBe('acct_new');

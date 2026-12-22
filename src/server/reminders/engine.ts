@@ -1,6 +1,6 @@
 import { orgDir } from '@/server/storage';
 import { BOSS_ORDER } from '@/server/boss';
-import { withInvoiceLock } from '@/server/lock';
+import { InvoiceBusyError, withInvoiceLock } from '@/server/lock';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { composeMessage, renderTemplate } from '@/domain/compose';
@@ -13,7 +13,7 @@ import { Prisma, type MessageStatus } from '@/generated/prisma/client';
 import { defaultDraft, writeBody, type DraftFn } from '@/server/ai/writer';
 import { recordAudit } from '@/server/audit';
 import { prisma } from '@/server/db';
-import { getTransport, type MailTransport } from '@/server/mail/transport';
+import { UncertainSendError, getTransport, type MailTransport } from '@/server/mail/transport';
 import { getRates } from '@/server/repos/rates';
 import { debtorLink } from '@/server/tokens';
 import { checkPlans } from '@/server/debtor/company';
@@ -33,7 +33,7 @@ export interface TickReport {
   failed: number;
   postponed: number;
   plansBroken: number;
-  /** Messages dus retenus faute de synchronisation Stripe récente. */
+  /** Messages dus retenus : synchronisation Stripe trop ancienne, ou facture occupée. */
   deferred: number;
   /** Contrôle hebdomadaire des procédures collectives au BODACC. */
   bodacc: BodaccReport;
@@ -101,6 +101,12 @@ async function sendDue(today: ISODate, now: Date, transport: MailTransport, rate
       // Sous le verrou de la facture : un paiement déclaré pendant ce temps est vu avant l'envoi, ou attend sa fin.
       await withInvoiceLock(msg.invoiceId, () => sendOne(msg, today, now, transport, rates, report));
     } catch (e) {
+      if (e instanceof InvoiceBusyError) {
+        // Facture occupée : rien n'est parti, le message reprend sa place pour le passage suivant.
+        await prisma.message.updateMany({ where: { id: msg.id, status: 'ENVOI_EN_COURS' }, data: { status: msg.status, claimedAt: null } });
+        report.deferred++;
+        continue;
+      }
       // Erreur imprévue (base, calcul) : le message ne doit pas rester « en cours ».
       await prisma.message.updateMany({
         where: { id: msg.id, status: 'ENVOI_EN_COURS' },
@@ -143,10 +149,12 @@ async function alertStaleSync(orgId: string, today: ISODate, transport: MailTran
 /** Délai au-delà duquel un envoi resté « en cours » est considéré comme interrompu. */
 const CLAIM_TIMEOUT_MS = 30 * 60 * 1000;
 
+const CHECK_BEFORE_RESEND = "Vérifiez si votre client l'a reçu avant de le renvoyer.";
+
 async function failInterrupted(now: Date, report: TickReport) {
   const r = await prisma.message.updateMany({
     where: { status: 'ENVOI_EN_COURS', claimedAt: { lt: new Date(now.getTime() - CLAIM_TIMEOUT_MS) } },
-    data: { status: 'ECHEC', error: "Envoi interrompu : vérifiez si votre client l'a reçu avant de le renvoyer." },
+    data: { status: 'ECHEC', error: `Envoi interrompu. ${CHECK_BEFORE_RESEND}` },
   });
   report.failed += r.count;
 }
@@ -194,12 +202,15 @@ async function sendOne(
       html: composed.html,
     }));
   } catch (e) {
-    // Échec d'envoi : nouvel essai aux passages suivants, puis ECHEC (le dirigeant peut alors renvoyer).
+    // Échec certain : nouvel essai aux passages suivants, puis ECHEC (le dirigeant peut alors renvoyer).
+    // Issue incertaine : ECHEC tout de suite, pour ne pas envoyer deux fois la même relance.
     const attempts = msg.attempts + 1;
-    const giveUp = attempts >= MAX_ATTEMPTS;
+    const uncertain = e instanceof UncertainSendError;
+    const giveUp = uncertain || attempts >= MAX_ATTEMPTS;
+    const reason = (e as Error).message.slice(0, 400);
     await prisma.message.update({
       where: { id: msg.id },
-      data: { status: giveUp ? 'ECHEC' : msg.status, attempts, claimedAt: null, error: (e as Error).message.slice(0, 500) },
+      data: { status: giveUp ? 'ECHEC' : msg.status, attempts, claimedAt: null, error: uncertain ? `${reason}. ${CHECK_BEFORE_RESEND}` : reason },
     });
     await recordAudit(msg.organisationId, ACTOR, giveUp ? 'relance.echec' : 'relance.nouvel_essai', {
       messageId: msg.id, essai: attempts, erreur: (e as Error).message,
@@ -210,7 +221,7 @@ async function sendOne(
   // L'e-mail est parti : on l'enregistre comme envoyé avant toute autre écriture.
   await prisma.message.update({
     where: { id: msg.id },
-    data: { status: 'ENVOYE', text: composed.text, html: composed.html, sentAt: now, providerId, error: null },
+    data: { status: 'ENVOYE', text: composed.text, html: composed.html, sentAt: now, providerId: providerId || null, error: null },
   });
   report.sent++;
   try {

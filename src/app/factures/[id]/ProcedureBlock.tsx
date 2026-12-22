@@ -16,8 +16,8 @@ export interface ProcedureBlockData {
 const parisDate = (d: Date) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'long' }).format(d);
 
 export function ProcedureBlock({
-  p, disputeAfter, error, notice, today,
-}: { p: ProcedureBlockData; disputeAfter: boolean; error: string | null; notice: string | null; today: string }) {
+  p, disputeAfter, resendBlocked, error, notice, today,
+}: { p: ProcedureBlockData; disputeAfter: boolean; resendBlocked: string | null; error: string | null; notice: string | null; today: string }) {
   const open = p.status !== 'REGLEE' && p.status !== 'ABANDONNEE';
   const next = nextStatuses(p.status);
   return (
@@ -33,7 +33,7 @@ export function ProcedureBlock({
       </p>
       <p className="muted">{PROCEDURE_REASONS[p.type as Procedure] ?? ''}</p>
       {notice && <p role="status" className="callout">{notice}</p>}
-      {open && p.mailed && (
+      {open && p.mailed && !resendBlocked && (
         <form action={resendDossierAction.bind(null, p.id)} className="stack">
           <p className="muted">Le lien envoyé au commissaire de justice reste valable 30 jours : renvoyez-le s&apos;il en a besoin.</p>
           <button type="submit" className="secondary">Renvoyer au commissaire</button>
@@ -42,9 +42,11 @@ export function ProcedureBlock({
       {open && !p.mailed && (
         <div className="callout stack">
           <p>L&apos;e-mail au commissaire de justice n&apos;est pas parti.</p>
-          <form action={resendDossierAction.bind(null, p.id)}>
-            <button type="submit">Renvoyer au commissaire</button>
-          </form>
+          {resendBlocked ? <p>{resendBlocked}</p> : (
+            <form action={resendDossierAction.bind(null, p.id)}>
+              <button type="submit">Renvoyer au commissaire</button>
+            </form>
+          )}
         </div>
       )}
       <ol className="stack" data-testid="etapes">

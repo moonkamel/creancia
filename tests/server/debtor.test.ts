@@ -27,6 +27,7 @@ const gateway: PaymentGateway = {
     return { url: 'https://checkout.example/s_1', sessionId: 'cs_1' };
   },
   async listPaidSessions() { return []; },
+  async listPendingDebits() { return []; },
 };
 
 async function setup(opts: { amountTtc?: number; planMax?: number } = {}) {

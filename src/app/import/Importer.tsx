@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
+import { formatEuros } from '@/domain/compose';
 import { decodeCsvBytes } from '@/server/import/decode';
 import { FIELD_LABELS, REQUIRED_FIELDS, type CsvField } from '@/server/import/fields';
 import { previewCsv, runImport, type Preview } from './actions';
 
 const FIELDS = Object.keys(FIELD_LABELS) as CsvField[];
 
-type Summary = { created: number; updated: number; rejected: number; errors: string[] };
+type Summary = Exclude<Awaited<ReturnType<typeof runImport>>, { error: string }>;
 
 function plural(n: number, one: string, many: string) {
   return `${n} ${n > 1 ? many : one}`;
@@ -37,9 +38,10 @@ export function Importer() {
     });
   }
 
-  function onImport() {
+  function onImport(lowerPaid = false) {
+    setError(null);
     startTransition(async () => {
-      const res = await runImport(text, mapping as Record<CsvField, number | undefined>);
+      const res = await runImport(text, mapping as Record<CsvField, number | undefined>, lowerPaid);
       if ('error' in res) return setError(res.error);
       setSummary(res);
     });
@@ -94,7 +96,7 @@ export function Importer() {
           {missing.length > 0 && (
             <p className="error">Colonnes obligatoires à associer : {missing.map((f) => FIELD_LABELS[f]).join(', ')}.</p>
           )}
-          <button type="button" onClick={onImport} disabled={pending || missing.length > 0}>
+          <button type="button" onClick={() => onImport()} disabled={pending || missing.length > 0}>
             Importer
           </button>
         </>
@@ -109,6 +111,22 @@ export function Importer() {
           </p>
           {summary.errors.length > 0 && (
             <ul>{summary.errors.map((e) => <li key={e}>{e}</li>)}</ul>
+          )}
+          {summary.keptPaid.length > 0 && (
+            <div className="callout stack">
+              <p>
+                Votre fichier annonce moins de paiements que Créancia pour {plural(summary.keptPaid.length, 'facture', 'factures')}. Rien n&apos;a été effacé.
+              </p>
+              <ul>
+                {summary.keptPaid.map((k) => (
+                  <li key={k.number}>Facture {k.number} : {formatEuros(k.recorded)} enregistrés, {formatEuros(k.file)} dans le fichier</li>
+                ))}
+              </ul>
+              <p className="muted">Si le fichier a raison, ces factures redeviendront dues et les relances pourront reprendre.</p>
+              <button type="button" className="secondary" onClick={() => onImport(true)} disabled={pending}>
+                Appliquer les montants du fichier
+              </button>
+            </div>
           )}
           <Link href="/">Voir le tableau de bord</Link>
         </div>

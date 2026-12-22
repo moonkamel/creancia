@@ -3,6 +3,7 @@ import type { Cents } from './types';
 
 export type BlockReason =
   | 'SOLDEE'
+  | 'PRELEVEMENT_EN_COURS'
   | 'PAIEMENT_RECU'
   | 'LITIGE'
   | 'ECHEANCIER_DEMANDE'
@@ -16,6 +17,7 @@ export type BlockReason =
 
 export const BLOCK_LABELS: Record<BlockReason, string> = {
   SOLDEE: 'Facture soldée',
+  PRELEVEMENT_EN_COURS: 'Prélèvement en cours : relances suspendues en attendant la réponse de la banque',
   PAIEMENT_RECU: 'Paiement reçu : relances arrêtées',
   LITIGE: 'Facture contestée : relances arrêtées',
   ECHEANCIER_DEMANDE: 'Échéancier proposé par le client : à examiner',
@@ -43,11 +45,14 @@ export interface BlockInput {
   plan?: 'ACCEPTE' | 'EN_ATTENTE' | null;
   /** Un dossier est chez le commissaire de justice (procédure ni réglée ni abandonnée). */
   openProcedure?: boolean;
+  /** Le client a validé un prélèvement que sa banque n'a pas encore confirmé. */
+  pendingDebit?: boolean;
 }
 
 /** Premier motif qui interdit de relancer, ou null. */
 export function reminderBlock(i: BlockInput): BlockReason | null {
   if (i.outstanding <= 0) return 'SOLDEE';
+  if (i.pendingDebit) return 'PRELEVEMENT_EN_COURS';
   if (i.totalPaid > i.resumedPaid) return 'PAIEMENT_RECU';
   if (i.contested) return 'LITIGE';
   if (i.plan === 'EN_ATTENTE') return 'ECHEANCIER_DEMANDE';

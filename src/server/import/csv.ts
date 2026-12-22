@@ -103,15 +103,17 @@ export function mapRows(
         issueDate,
         dueDate: due ? parseFrenchDate(due) : addDays(issueDate, defaultTermsDays),
         amountTtc: parseFrenchAmount(cell('amountTtc')),
-        alreadyPaid: cell('alreadyPaid') ? parseFrenchAmount(cell('alreadyPaid')) : 0,
+        // Colonne absente ou cellule vide : le fichier n'en dit rien, ce n'est pas « rien de payé ».
+        ...(cell('alreadyPaid') ? { alreadyPaid: parseFrenchAmount(cell('alreadyPaid')) } : {}),
         ...(cell('clientSiren') ? { clientSiren: cell('clientSiren').replace(/\s/g, '') } : {}),
         ...(cell('clientEmail') ? { clientEmail: cell('clientEmail') } : {}),
       };
       if (data.amountTtc <= 0) throw new Error('montant nul ou négatif');
       if (data.amountTtc > MAX_AMOUNT) throw new Error('montant trop élevé (10 000 000 € au plus)');
       if (data.dueDate < data.issueDate) throw new Error('échéance antérieure à la date de facture');
-      if (data.alreadyPaid < 0) throw new Error('montant déjà payé négatif');
-      if (data.alreadyPaid > data.amountTtc) throw new Error('montant déjà payé supérieur au montant de la facture');
+      const paid = data.alreadyPaid ?? 0;
+      if (paid < 0) throw new Error('montant déjà payé négatif');
+      if (paid > data.amountTtc) throw new Error('montant déjà payé supérieur au montant de la facture (indiquez-le sans les pénalités)');
       const first = seen.get(data.number);
       if (first !== undefined) throw new Error(`numéro ${data.number} déjà présent ligne ${first}`);
       seen.set(data.number, line);
@@ -122,18 +124,28 @@ export function mapRows(
   });
 }
 
+export interface ImportCounts {
+  created: number;
+  updated: number;
+  rejected: number;
+  /** Factures dont le fichier annonce moins de paiements que Créancia : montants conservés, à confirmer. */
+  keptPaid: { number: string; recorded: Cents; file: Cents }[];
+}
+
 export async function importInvoices(
   orgId: string,
   rows: RowResult[],
-): Promise<{ created: number; updated: number; rejected: number }> {
-  const counts = { created: 0, updated: 0, rejected: 0 };
+  lowerPaid = false,
+): Promise<ImportCounts> {
+  const counts: ImportCounts = { created: 0, updated: 0, rejected: 0, keptPaid: [] };
   const valid = rows.filter((r) => r.ok && r.data);
   counts.rejected = rows.length - valid.length;
   // Tout ou rien : une erreur en cours de route n'en laisse aucune partie en base.
   await prisma.$transaction(
     async (tx) => {
       for (const row of valid) {
-        const { created } = await upsertInvoiceTx(tx, orgId, row.data!);
+        const { created, keptPaid } = await upsertInvoiceTx(tx, orgId, row.data!, undefined, lowerPaid);
+        if (keptPaid) counts.keptPaid.push({ number: row.data!.number, ...keptPaid });
         if (created) counts.created++;
         else counts.updated++;
       }
@@ -143,10 +155,11 @@ export async function importInvoices(
   return counts;
 }
 
-export async function importAndAudit(orgId: string, actor: string, rows: RowResult[]) {
-  const counts = await importInvoices(orgId, rows);
+export async function importAndAudit(orgId: string, actor: string, rows: RowResult[], lowerPaid = false) {
+  const counts = await importInvoices(orgId, rows, lowerPaid);
   await recordAudit(orgId, actor, 'IMPORT_CSV', {
     ...counts,
+    baissesConfirmees: lowerPaid,
     errors: rows.filter((r) => !r.ok).map((r) => r.error),
   });
   return counts;

@@ -10,6 +10,7 @@ import type { Procedure } from '@/domain/routing';
 import { buildStatement, statementCsv } from '@/domain/statement';
 import type { Cents, ISODate } from '@/domain/types';
 import { prisma } from '@/server/db';
+import { InvoiceBusyError } from '@/server/lock';
 import { getInvoiceView } from '@/server/invoice-view';
 import { summaryLines, summaryPdf } from './summary-pdf';
 
@@ -178,5 +179,5 @@ export class DossierError extends Error {}
 
 /** Message montré au dirigeant : jamais le texte technique d'une erreur imprévue. */
 export function dossierErrorMessage(e: unknown): string {
-  return e instanceof DossierError ? e.message : "L'envoi n'a pas abouti : réessayez. Si le problème continue, écrivez-nous.";
+  return e instanceof DossierError || e instanceof InvoiceBusyError ? e.message : "L'envoi n'a pas abouti : réessayez. Si le problème continue, écrivez-nous.";
 }

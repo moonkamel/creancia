@@ -10,7 +10,7 @@ export default async function globalSetup() {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   await client.query(
-    'TRUNCATE "ProcedureEvent","Procedure","Installment","PaymentPlan","Dispute","Message","ScenarioStep","Scenario","AuditEvent","ProofPiece","Payment","Invoice","Client","Session","Account","VerificationToken","User","Organisation","ReferenceRate" CASCADE',
+    'TRUNCATE "SepaHold","ProcedureEvent","Procedure","Installment","PaymentPlan","Dispute","Message","ScenarioStep","Scenario","AuditEvent","ProofPiece","Payment","Invoice","Client","Session","Account","VerificationToken","User","Organisation","ReferenceRate" CASCADE',
   );
   // Commissaire fictif proposé dans les réglages (la table n'est jamais vidée : elle est gérée par Créancia).
   await client.query(

@@ -21,7 +21,7 @@ describe('dépôts', () => {
     const first = await upsertInvoice(org.id, invoice);
     const second = await upsertInvoice(org.id, { ...invoice, amountTtc: 500_000 });
     expect(first.created).toBe(true);
-    expect(second).toEqual({ id: first.id, created: false });
+    expect(second).toEqual({ id: first.id, created: false, keptPaid: null });
     const all = await prisma.invoice.findMany({ where: { organisationId: org.id } });
     expect(all).toHaveLength(1);
     expect(all[0].amountTtc).toBe(500_000);
@@ -70,5 +70,35 @@ describe('dépôts', () => {
       ],
     });
     expect((await getRates()).map((r) => r.start)).toEqual(['2026-01-01', '2026-07-01']);
+  });
+});
+
+describe('réimport et paiements déjà enregistrés', () => {
+  beforeEach(resetDb);
+
+  const paidOf = async (id: string) => (await prisma.payment.aggregate({ where: { invoiceId: id }, _sum: { amount: true } }))._sum.amount ?? 0;
+
+  it('fichier sans information de paiement : les paiements importés sont conservés', async () => {
+    const org = await createOrg();
+    const { id } = await upsertInvoice(org.id, { ...invoice, alreadyPaid: 300_000 });
+    const again = await upsertInvoice(org.id, { ...invoice, alreadyPaid: undefined });
+    expect(await paidOf(id)).toBe(300_000);
+    expect(again.keptPaid).toBeNull();
+  });
+
+  it('fichier annonçant moins que ce qui est enregistré : rien n’est effacé, l’écart est signalé', async () => {
+    const org = await createOrg();
+    const { id } = await upsertInvoice(org.id, { ...invoice, alreadyPaid: 300_000 });
+    const again = await upsertInvoice(org.id, { ...invoice, alreadyPaid: 0 });
+    expect(await paidOf(id)).toBe(300_000);
+    expect(again.keptPaid).toEqual({ recorded: 300_000, file: 0 });
+  });
+
+  it('baisse confirmée par le dirigeant : le montant du fichier est appliqué', async () => {
+    const org = await createOrg();
+    const { id } = await upsertInvoice(org.id, { ...invoice, alreadyPaid: 300_000 });
+    const again = await upsertInvoice(org.id, { ...invoice, alreadyPaid: 100_000 }, '2026-11-15', true);
+    expect(await paidOf(id)).toBe(100_000);
+    expect(again.keptPaid).toBeNull();
   });
 });

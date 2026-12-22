@@ -4,6 +4,7 @@ import { POST } from '@/app/api/stripe/webhook/route';
 import { prisma } from '@/server/db';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
 import { recordStripePayment, syncStripe } from '@/server/payments/record';
+import { blockFor, loadInvoiceState } from '@/server/reminders/state';
 import { runReminderTick } from '@/server/reminders/engine';
 import { ensureScenario, setActivation } from '@/server/repos/scenarios';
 import { createOrg, resetDb } from '../helpers/db';
@@ -91,6 +92,7 @@ describe('syncStripe', () => {
     const gateway = {
       async createAccount() { return ''; }, async onboardingLink() { return ''; }, async chargesEnabled() { return true; },
       async createCheckout() { return { url: '', sessionId: '' }; },
+      async listPendingDebits() { return []; },
       async listPaidSessions(_: string, s: Date) { since.push(s); return [paid(invoice.id, 'cs_double')]; },
     };
     const now = new Date('2026-11-16T08:00:00Z');
@@ -139,18 +141,18 @@ describe('POST /api/stripe/webhook', () => {
     const { invoice, pending } = await setup();
     expect((await post(event('checkout.session.completed', session(invoice.id, 'unpaid')))).status).toBe(200);
     expect(await prisma.payment.count()).toBe(0);
-    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).remindersPaused).toBe(true);
+    expect(blockFor((await loadInvoiceState(invoice.id))!)).toBe('PRELEVEMENT_EN_COURS');
     expect((await prisma.message.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe('ANNULE');
     expect((await post(event('checkout.session.async_payment_succeeded', session(invoice.id, 'paid')))).status).toBe(200);
     expect(await prisma.payment.count()).toBe(1);
-    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).remindersPaused).toBe(false);
+    expect(await prisma.sepaHold.count()).toBe(0);
   });
 
   it('prélèvement SEPA refusé : les relances reprennent', async () => {
     const { invoice } = await setup();
     await post(event('checkout.session.completed', session(invoice.id, 'unpaid')));
     expect((await post(event('checkout.session.async_payment_failed', session(invoice.id, 'unpaid')))).status).toBe(200);
-    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).remindersPaused).toBe(false);
+    expect(blockFor((await loadInvoiceState(invoice.id))!)).toBeNull();
     expect(await prisma.auditEvent.count({ where: { action: 'stripe.prelevement_echoue' } })).toBe(1);
   });
 

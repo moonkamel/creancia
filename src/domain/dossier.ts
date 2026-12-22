@@ -44,6 +44,15 @@ export function assessDossier(i: DossierInput): DossierAssessment {
   return { ready: blockers.length === 0, blockers, warnings };
 }
 
+/** Ce qui interdit de renvoyer au commissaire un dossier déjà transmis, ou null. */
+export function resendBlocker(i: { outstanding: Cents; contested: boolean; disputedSince: boolean }): string | null {
+  if (i.outstanding <= 0) return 'Cette facture est réglée : prévenez votre commissaire de justice au lieu de lui renvoyer le dossier.';
+  if (i.contested || i.disputedSince) {
+    return "Votre client conteste ou a contesté cette facture depuis l'envoi : le dossier ne peut plus être renvoyé tel quel. Prévenez votre commissaire de justice.";
+  }
+  return null;
+}
+
 export type ProcedureStatus =
   | 'ENVOYEE'
   | 'COMMANDEMENT_SIGNIFIE'

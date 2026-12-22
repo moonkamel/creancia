@@ -12,6 +12,8 @@ export interface PaidSession {
   installmentId: string | null;
 }
 
+export type PendingDebit = Pick<PaidSession, 'sessionId' | 'invoiceId'>;
+
 export interface CheckoutRequest {
   amount: Cents;
   description: string;
@@ -29,10 +31,30 @@ export interface PaymentGateway {
   chargesEnabled(accountId: string): Promise<boolean>;
   createCheckout(accountId: string, c: CheckoutRequest): Promise<{ url: string; sessionId: string }>;
   listPaidSessions(accountId: string, since: Date): Promise<PaidSession[]>;
+  /** Prélèvements validés par le client, que la banque n'a encore ni confirmés ni refusés. */
+  listPendingDebits(accountId: string, since: Date): Promise<PendingDebit[]>;
 }
 
 /** Passerelle Stripe Connect : charges directes sur le compte de l'entreprise, sans commission de plateforme. */
 export function stripeGateway(stripe: Stripe): PaymentGateway {
+  /** Toutes les sessions terminées par le client depuis une date, page par page. */
+  async function completeSessions(accountId: string, since: Date, expand?: string[]): Promise<Stripe.Checkout.Session[]> {
+    const all: Stripe.Checkout.Session[] = [];
+    let startingAfter: string | undefined;
+    for (;;) {
+      const page = await stripe.checkout.sessions.list(
+        {
+          created: { gte: Math.floor(since.getTime() / 1000) }, status: 'complete', limit: 100,
+          ...(expand ? { expand } : {}),
+          ...(startingAfter ? { starting_after: startingAfter } : {}),
+        },
+        { stripeContext: accountId },
+      );
+      all.push(...page.data);
+      if (!page.has_more || page.data.length === 0) return all;
+      startingAfter = page.data[page.data.length - 1].id;
+    }
+  }
   return {
     async createAccount({ email, name }) {
       const account = await stripe.accounts.create({
@@ -70,27 +92,22 @@ export function stripeGateway(stripe: Stripe): PaymentGateway {
       return { url: session.url, sessionId: session.id };
     },
     async listPaidSessions(accountId, since) {
-      const paid: PaidSession[] = [];
-      let startingAfter: string | undefined;
-      for (;;) {
-        const page = await stripe.checkout.sessions.list(
-          { created: { gte: Math.floor(since.getTime() / 1000) }, status: 'complete', limit: 100, ...(startingAfter ? { starting_after: startingAfter } : {}) },
-          { stripeContext: accountId },
-        );
-        for (const s of page.data) {
-          if (s.payment_status !== 'paid') continue;
-          paid.push({
-            sessionId: s.id,
-            amount: s.amount_total ?? 0,
-            currency: s.currency ?? '',
-            paidAt: new Date(s.created * 1000),
-            invoiceId: s.metadata?.invoiceId || null,
-            installmentId: s.metadata?.installmentId || null,
-          });
-        }
-        if (!page.has_more || page.data.length === 0) return paid;
-        startingAfter = page.data[page.data.length - 1].id;
-      }
+      return (await completeSessions(accountId, since))
+        .filter((s) => s.payment_status === 'paid')
+        .map((s) => ({
+          sessionId: s.id,
+          amount: s.amount_total ?? 0,
+          currency: s.currency ?? '',
+          paidAt: new Date(s.created * 1000),
+          invoiceId: s.metadata?.invoiceId || null,
+          installmentId: s.metadata?.installmentId || null,
+        }));
+    },
+    async listPendingDebits(accountId, since) {
+      // Une session refusée reste « complete » et « unpaid » : seul le paiement associé dit s'il est encore en cours.
+      return (await completeSessions(accountId, since, ['data.payment_intent']))
+        .filter((s) => s.payment_status === 'unpaid' && typeof s.payment_intent === 'object' && s.payment_intent?.status === 'processing')
+        .map((s) => ({ sessionId: s.id, invoiceId: s.metadata?.invoiceId || null }));
     },
   };
 }

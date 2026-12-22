@@ -6,7 +6,7 @@ import path from 'node:path';
 import { formatEuros } from '@/domain/compose';
 import { todayParis } from '@/domain/dates';
 import {
-  CLOSED_STATUSES, assessDossier, checkProcedureEvent, type DossierAssessment, type ProcedureStatus,
+  CLOSED_STATUSES, assessDossier, checkProcedureEvent, resendBlocker, type DossierAssessment, type ProcedureStatus,
 } from '@/domain/dossier';
 import { BLOCK_LABELS } from '@/domain/reminder-rules';
 import { PROCEDURE_REASONS } from '@/domain/routing';
@@ -18,6 +18,7 @@ import { getInvoiceView, type InvoiceView } from '@/server/invoice-view';
 import { withInvoiceLock } from '@/server/lock';
 import { getTransport, type MailTransport } from '@/server/mail/transport';
 import { textToHtml } from '@/domain/compose';
+import { loadInvoiceState, outstandingOf } from '@/server/reminders/state';
 import { dossierLink } from '@/server/tokens';
 import { buildDossier, planEntries, type DossierEntry } from './archive';
 
@@ -195,9 +196,17 @@ async function readSummary(p: string): Promise<Buffer> {
   return readFile(p);
 }
 
-/** Renvoie l'e-mail au commissaire après un échec. */
 /** Délai pendant lequel un second clic sur « Renvoyer » ne renvoie rien. */
 const RESEND_GUARD_MS = 2 * 60 * 1000;
+
+/** Motif qui interdit de renvoyer ce dossier, relu en base, ou null. */
+export async function dossierResendBlocker(p: { invoiceId: string; sentAt: Date }): Promise<string | null> {
+  const [s, disputes] = await Promise.all([
+    loadInvoiceState(p.invoiceId),
+    prisma.dispute.count({ where: { invoiceId: p.invoiceId, createdAt: { gt: p.sentAt } } }),
+  ]);
+  return resendBlocker({ outstanding: s ? outstandingOf(s) : 0, contested: !!s?.contested, disputedSince: disputes > 0 });
+}
 
 export type ResendResult = { ok: true; already: boolean } | { ok: false; error: string };
 
@@ -209,6 +218,8 @@ export async function resendDossier(
   if (!p) return { ok: false, error: 'Procédure introuvable.' };
   return withInvoiceLock(p.invoiceId, async (): Promise<ResendResult> => {
     const fresh = await prisma.procedure.findUniqueOrThrow({ where: { id: procedureId } });
+    const blocked = await dossierResendBlocker(fresh);
+    if (blocked) return { ok: false, error: blocked };
     if (fresh.bailiffMailedAt && opts.now.getTime() - fresh.bailiffMailedAt.getTime() < RESEND_GUARD_MS) {
       return { ok: true, already: true };
     }

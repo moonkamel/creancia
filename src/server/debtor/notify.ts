@@ -26,6 +26,8 @@ export interface PlanMailInput {
   bic: string | null;
   /** Pénalités et indemnité déjà réclamées, hors échéancier (dirigeant seulement). */
   chargesLeftOut?: Cents;
+  /** Un dossier est chez le commissaire de justice (dirigeant seulement). */
+  procedureOpen?: boolean;
 }
 
 const scheduleLines = (p: PlanMailInput) => p.installments.map((i, n) => `- ${n + 1}. le ${frDate(i.dueDate)} : ${formatEuros(i.amount)}`).join('\n');
@@ -36,7 +38,9 @@ export async function notifyBossPlan(transport: MailTransport, to: string, p: Pl
     'Bonjour,',
     accepted
       ? `${p.clientName} a choisi de régler la facture ${p.invoiceNumber} en ${p.installments.length} fois, dans les limites que vous avez fixées. L'échéancier est accepté et les relances sont arrêtées.`
-      : `${p.clientName} propose de régler la facture ${p.invoiceNumber} en ${p.installments.length} fois, au-delà des limites que vous avez fixées. Les relances sont suspendues en attendant votre décision.`,
+      : p.procedureOpen
+        ? `${p.clientName} propose de régler la facture ${p.invoiceNumber} en ${p.installments.length} fois. Le dossier de cette facture est chez votre commissaire de justice : prévenez-le avant d'accepter ou de refuser.`
+        : `${p.clientName} propose de régler la facture ${p.invoiceNumber} en ${p.installments.length} fois. Cette proposition demande votre accord. Les relances sont suspendues en attendant votre décision.`,
     scheduleLines(p),
     ...(p.chargesLeftOut
       ? [`Les pénalités de retard et l'indemnité déjà réclamées (${formatEuros(p.chargesLeftOut)}) ne font pas partie de l'échéancier : vous pourrez les demander à part.`]
@@ -87,6 +91,16 @@ export async function notifyBossPlanBroken(transport: MailTransport, to: string,
   await send(transport, to, 'Créancia', `Échéancier non respecté : ${d.clientName} (${d.invoiceNumber})`, [
     'Bonjour,',
     `${d.clientName} n'a pas réglé une mensualité de son échéancier pour la facture ${d.invoiceNumber}. Les relances reprennent.`,
+    `Voir la facture : ${appUrl(`/factures/${d.invoiceId}`)}`,
+    SIGN_OFF,
+  ]);
+}
+
+/** Au dirigeant : le prélèvement validé par son client n'a pas abouti. */
+export async function notifyBossDebitFailed(transport: MailTransport, to: string, d: { clientName: string; invoiceId: string; invoiceNumber: string }) {
+  await send(transport, to, 'Créancia', `Prélèvement non abouti : ${d.clientName} (${d.invoiceNumber})`, [
+    'Bonjour,',
+    `Le prélèvement validé par ${d.clientName} pour la facture ${d.invoiceNumber} n'a pas abouti. La somme reste due et les relances ne sont plus suspendues par ce prélèvement.`,
     `Voir la facture : ${appUrl(`/factures/${d.invoiceId}`)}`,
     SIGN_OFF,
   ]);

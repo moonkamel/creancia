@@ -31,8 +31,22 @@ export function fileTransport(dir: string): MailTransport {
   };
 }
 
-/** Au-delà, l'appel à Brevo est abandonné : l'envoi est retenté au passage suivant. */
-const BREVO_TIMEOUT_MS = 30_000;
+/** Au-delà, l'appel à Brevo est abandonné. Nettement plus court que le verrou de facture qui l'entoure. */
+export const BREVO_TIMEOUT_MS = 10_000;
+
+/** L'e-mail est peut-être parti : ne jamais renvoyer tout seul. */
+export class UncertainSendError extends Error {
+  override name = 'UncertainSendError';
+}
+
+/** Connexion jamais établie : l'e-mail n'est certainement pas parti. */
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+
+function sendFailure(e: Error): Error {
+  if (e.name === 'TimeoutError') return new UncertainSendError("Brevo n'a pas répondu à temps");
+  const message = `Brevo injoignable : ${e.message}`;
+  return NEVER_CONNECTED.has((e.cause as { code?: string } | undefined)?.code ?? '') ? new Error(message) : new UncertainSendError(message);
+}
 
 export function brevoTransport(apiKey: string, fromEmail: string, fetchImpl: typeof fetch = fetch, timeoutMs = BREVO_TIMEOUT_MS): MailTransport {
   return {
@@ -53,11 +67,13 @@ export function brevoTransport(apiKey: string, fromEmail: string, fetchImpl: typ
             : {}),
         }),
       }).catch((e: Error) => {
-        throw new Error(e.name === 'TimeoutError' ? 'Brevo ne répond pas : envoi abandonné' : `Brevo injoignable : ${e.message}`);
+        throw sendFailure(e);
       });
+      if (res.status === 502 || res.status === 504) throw new UncertainSendError(`Brevo n'a pas confirmé l'envoi (HTTP ${res.status})`);
       if (!res.ok) throw new Error(`Brevo a refusé l'envoi (HTTP ${res.status})`);
-      const data = (await res.json()) as { messageId?: string };
-      return { id: data.messageId ?? '' };
+      // Accepté : une réponse illisible ne doit pas faire passer l'envoi pour un échec.
+      const data = (await res.json().catch(() => null)) as { messageId?: string } | null;
+      return { id: data?.messageId ?? '' };
     },
   };
 }

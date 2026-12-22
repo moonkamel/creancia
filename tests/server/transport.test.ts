@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { brevoTransport, fileTransport, getTransport, type OutgoingMail } from '@/server/mail/transport';
+import { UncertainSendError, brevoTransport, fileTransport, getTransport, type OutgoingMail } from '@/server/mail/transport';
 
 const mail: OutgoingMail = {
   to: 'compta@dupont.fr', fromName: 'Atelier Vert (via Créancia)', replyTo: 'marie@atelier.fr',
@@ -81,5 +81,27 @@ describe('pièces jointes', () => {
     await fileTransport(dir).send(withPdf);
     const saved = JSON.parse(readFileSync(path.join(dir, readdirSync(dir)[0]), 'utf8'));
     expect(saved.attachments).toEqual([{ name: 'fiche.pdf', size: 8 }]);
+  });
+});
+
+describe('issue incertaine d’un envoi', () => {
+  const failing = (cause: { code: string }) => vi.fn(async () => { throw Object.assign(new TypeError('fetch failed'), { cause }); }) as unknown as typeof fetch;
+
+  it('délai dépassé ou connexion coupée : incertain ; connexion jamais établie : échec certain', async () => {
+    const silent = ((_u: string, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))) as unknown as typeof fetch;
+    await expect(brevoTransport('k', 'a@b.fr', silent, 50).send(mail)).rejects.toBeInstanceOf(UncertainSendError);
+    await expect(brevoTransport('k', 'a@b.fr', failing({ code: 'ECONNRESET' })).send(mail)).rejects.toBeInstanceOf(UncertainSendError);
+    await expect(brevoTransport('k', 'a@b.fr', failing({ code: 'ECONNREFUSED' })).send(mail)).rejects.not.toBeInstanceOf(UncertainSendError);
+  });
+
+  it.each([502, 504])('HTTP %i (passerelle) : incertain', async (status) => {
+    const fetchImpl = vi.fn(async () => new Response('', { status }));
+    await expect(brevoTransport('k', 'a@b.fr', fetchImpl).send(mail)).rejects.toBeInstanceOf(UncertainSendError);
+  });
+
+  it('accepté par Brevo mais réponse illisible : compté comme envoyé', async () => {
+    const fetchImpl = vi.fn(async () => new Response('<html>', { status: 201 }));
+    expect(await brevoTransport('k', 'a@b.fr', fetchImpl).send(mail)).toEqual({ id: '' });
   });
 });

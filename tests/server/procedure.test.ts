@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as downloadArchive } from '@/app/k/[token]/archive/route';
 import DossierLinkPage from '@/app/k/[token]/page';
 import { prisma } from '@/server/db';
-import { reportDispute } from '@/server/debtor/actions';
+import { proposePlan, reportDispute } from '@/server/debtor/actions';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
 import { recordStripePayment } from '@/server/payments/record';
 import { addProcedureEvent, getDossierPreview, resendDossier, sendDossier } from '@/server/procedure/service';
@@ -275,5 +275,60 @@ describe('une seule procédure ouverte par facture', () => {
     await prisma.procedure.create({ data: { ...data, status: 'ABANDONNEE' } });
     await prisma.procedure.create({ data: { ...data, status: 'ENVOYEE' } });
     await expect(prisma.procedure.create({ data: { ...data, status: 'COMMANDEMENT_SIGNIFIE' } })).rejects.toThrow();
+  });
+});
+
+describe('renvoi du dossier après un changement', () => {
+  beforeEach(async () => {
+    await resetDb();
+    sent = [];
+    failFor = null;
+  });
+
+  const later = new Date('2026-11-21T09:00:00Z');
+  async function sentOnce() {
+    const s = await setup();
+    failFor = BAILIFF; // le premier e-mail n'arrive jamais
+    await sendDossier(s.org.id, s.invoice.id, BOSS, opts);
+    failFor = null;
+    sent = [];
+    return { ...s, proc: await prisma.procedure.findFirstOrThrow() };
+  }
+  const resend = (orgId: string, id: string) => resendDossier(orgId, id, BOSS, { now: later, transport });
+  const toBailiff = () => sent.filter((m) => m.to === BAILIFF);
+
+  it('facture contestée depuis l’envoi : refusé, même une fois le litige clos', async () => {
+    const { org, invoice, proc } = await sentOnce();
+    await reportDispute(invoice.id, { reason: 'NON_LIVRE', comment: '', files: [] }, TODAY, transport);
+    expect(await resend(org.id, proc.id)).toMatchObject({ ok: false, error: expect.stringContaining('conteste') });
+    await prisma.dispute.updateMany({ data: { status: 'RESOLU' } });
+    await prisma.invoice.update({ where: { id: invoice.id }, data: { contested: false } });
+    expect((await resend(org.id, proc.id)).ok).toBe(false);
+    expect(toBailiff()).toHaveLength(0);
+  });
+
+  it('facture marquée contestée par le dirigeant : refusé', async () => {
+    const { org, invoice, proc } = await sentOnce();
+    await prisma.invoice.update({ where: { id: invoice.id }, data: { contested: true } });
+    expect((await resend(org.id, proc.id)).ok).toBe(false);
+    expect(toBailiff()).toHaveLength(0);
+  });
+
+  it('facture réglée depuis l’envoi : refusé', async () => {
+    const { org, invoice, proc } = await sentOnce();
+    await addPayment(invoice.id, { date: TODAY, amount: 1230000 }, 'MANUEL');
+    expect(await resend(org.id, proc.id)).toMatchObject({ ok: false, error: expect.stringContaining('réglée') });
+    expect(toBailiff()).toHaveLength(0);
+  });
+
+  it('échéancier proposé pendant la procédure : jamais accepté d’office, le dirigeant pense au commissaire', async () => {
+    const { org, invoice } = await setup();
+    await sendDossier(org.id, invoice.id, BOSS, opts);
+    sent = [];
+    const r = await proposePlan(invoice.id, { count: 2, firstDate: '2026-11-25' }, TODAY, transport);
+    expect(r).toMatchObject({ ok: true, message: expect.stringContaining('transmise') });
+    expect((await prisma.paymentPlan.findFirstOrThrow()).status).toBe('EN_ATTENTE');
+    expect(sent.find((m) => m.to === BOSS)?.text).toContain('commissaire de justice');
+    expect(sent.find((m) => m.to === 'compta@neon.fr')?.text).not.toContain('accepte');
   });
 });

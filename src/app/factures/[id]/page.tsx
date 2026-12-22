@@ -17,6 +17,7 @@ import { Reminders } from './Reminders';
 import { ClientSpaceLink, DisputeCard, PlanCard } from './DebtorBlocks';
 import { allocate } from '@/server/debtor/view';
 import { debtorLink } from '@/server/tokens';
+import { dossierResendBlocker } from '@/server/procedure/service';
 import { getReminderStatus } from '@/server/reminders/status';
 import { ProcedureBlock } from './ProcedureBlock';
 import { disputeAfterSend } from '@/domain/dossier';
@@ -58,6 +59,7 @@ export default async function FacturePage({
     include: { bailiff: true, events: { orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] } },
   });
   const procedureOpen = !!procedure && procedure.status !== 'REGLEE' && procedure.status !== 'ABANDONNEE';
+  const resendBlocked = procedure && procedureOpen ? await dossierResendBlocker(procedure) : null;
   const paidSincePlan = plan ? view.amountTtc - view.outstanding - plan.paidAtStart : 0;
 
   return (
@@ -126,6 +128,7 @@ export default async function FacturePage({
         <ProcedureBlock
           today={asOf}
           error={(procedureError ?? (renvoi && renvoi !== 'ok' ? renvoi : undefined))?.slice(0, 200) ?? null}
+          resendBlocked={resendBlocked}
           disputeAfter={disputeAfterSend(dispute, procedure.sentAt)}
           notice={renvoi === 'ok' ? `Dossier renvoyé à ${procedure.bailiff.name}.` : null}
           p={{

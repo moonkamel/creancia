@@ -60,12 +60,15 @@ export default async function DebtorPage({
   // Virement possible tant que la facture reste due, y compris pendant l'examen d'une proposition d'échéancier.
   const open = v.state === 'A_PAYER' || v.state === 'ECHEANCIER' || v.state === 'ECHEANCIER_DEMANDE';
   // Retour du paiement en ligne : pas de second paiement en attendant la confirmation de Stripe.
-  const canPayOnline = v.onlinePayment && paiement !== 'merci';
+  const canPayOnline = v.onlinePayment && !v.pendingDebit && paiement !== 'merci';
   const next = v.state === 'ECHEANCIER' ? v.plan?.installments.find((i) => i.remaining > 0) : undefined;
   return (
     <section className="narrow stack debtor">
       <Head />
-      {paiement === 'merci' && <p role="status" className="callout">Merci, votre paiement est en cours de traitement.</p>}
+      {paiement === 'merci' && !v.pendingDebit && <p role="status" className="callout">Merci, votre paiement est en cours de traitement.</p>}
+      {v.pendingDebit && open && (
+        <p role="status" className="callout">Votre prélèvement est en cours : votre banque doit le confirmer, sous quelques jours. Vous n&apos;avez rien d&apos;autre à faire.</p>
+      )}
       <div className="card stack">
         <h1>
           {v.state === 'SOLDEE' ? `Facture ${v.invoiceNumber} de ${v.orgName}` : (

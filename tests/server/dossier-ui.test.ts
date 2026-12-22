@@ -12,8 +12,8 @@ const base: ProcedureBlockData = {
   bailiff: { name: 'Maître Alpha', office: 'Étude Alpha' },
   events: [{ id: 'e1', status: 'ENVOYEE', date: '2026-11-20', note: '' }],
 };
-const render = (p: Partial<ProcedureBlockData>, extra: { disputeAfter?: boolean; notice?: string | null } = {}) =>
-  renderToStaticMarkup(ProcedureBlock({ p: { ...base, ...p }, disputeAfter: extra.disputeAfter ?? false, error: null, notice: extra.notice ?? null, today: '2026-11-25' }));
+const render = (p: Partial<ProcedureBlockData>, extra: { disputeAfter?: boolean; notice?: string | null; resendBlocked?: string } = {}) =>
+  renderToStaticMarkup(ProcedureBlock({ p: { ...base, ...p }, disputeAfter: extra.disputeAfter ?? false, resendBlocked: extra.resendBlocked ?? null, error: null, notice: extra.notice ?? null, today: '2026-11-25' }));
 
 describe('bloc procédure', () => {
   it('alerte rouge si le client conteste après l’envoi', () => {
@@ -27,6 +27,12 @@ describe('bloc procédure', () => {
     const html = render({}, { notice: 'Dossier renvoyé à Maître Alpha.' });
     expect(html).toContain('Renvoyer au commissaire');
     expect(html).toContain('Dossier renvoyé à Maître Alpha.');
+  });
+  it('facture contestée ou réglée : plus de renvoi, et la raison si l’e-mail n’est jamais parti', () => {
+    expect(render({}, { resendBlocked: 'Cette facture est réglée.' })).not.toContain('Renvoyer au commissaire');
+    const html = render({ mailed: false }, { resendBlocked: 'Cette facture est réglée.' });
+    expect(html).not.toContain('Renvoyer au commissaire');
+    expect(html).toContain('Cette facture est réglée.');
   });
   it('procédure close : plus de renvoi', () => {
     expect(render({ status: 'REGLEE' })).not.toContain('Renvoyer au commissaire');

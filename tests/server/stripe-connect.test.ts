@@ -12,6 +12,7 @@ const gateway: PaymentGateway = {
   async chargesEnabled() { return enabled; },
   async createCheckout() { throw new Error('inutile'); },
   async listPaidSessions() { return []; },
+  async listPendingDebits() { return []; },
 };
 
 beforeEach(async () => {

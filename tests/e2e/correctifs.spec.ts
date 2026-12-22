@@ -35,3 +35,23 @@ test('accepte une pièce scannée de plus de 1 Mo', async ({ page, context, base
   await page.getByRole('button', { name: 'Ajouter la pièce' }).click();
   await expect(page.getByText('bon-de-livraison-scanne.pdf')).toBeVisible();
 });
+
+test('réimport annonçant moins de paiements : rien n’est effacé sans confirmation', async ({ page, context, baseURL }) => {
+  await loginAsNewCompany(context, baseURL as string, { siren: '552032534' });
+  const importPaid = async (paid: string) => {
+    await page.goto('/import');
+    await page.getByLabel('Fichier CSV').setInputFiles({
+      name: 'factures.csv', mimeType: 'text/csv',
+      buffer: Buffer.from(`N° facture;Client;Date;Montant TTC;Déjà payé\nF-77;Dupont;01/09/2026;1000,00;${paid}\n`),
+    });
+    await page.getByRole('button', { name: 'Importer' }).click();
+  };
+  await importPaid('400,00');
+  await expect(page.getByRole('status')).toContainText('1 facture ajoutée');
+  await importPaid('0');
+  await expect(page.getByRole('status')).toContainText("Rien n'a été effacé");
+  await page.getByRole('button', { name: 'Appliquer les montants du fichier' }).click();
+  await expect(page.getByRole('status')).not.toContainText('Rien n');
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: /F-77/ })).toBeVisible();
+});

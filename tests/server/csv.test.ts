@@ -72,7 +72,7 @@ describe('incohérences signalées ligne par ligne', () => {
   it('déjà payé supérieur au montant, ou négatif', () => {
     const { csv, mapping } = csvOf(['F-1;Dupont;01/10/2026;31/10/2026;100,00;150,00', 'F-2;Dupont;01/10/2026;31/10/2026;100,00;-5,00']);
     const rows = mapRows(csv, mapping, 30);
-    expect(rows[0]).toMatchObject({ ok: false, error: 'ligne 2 : montant déjà payé supérieur au montant de la facture' });
+    expect(rows[0]).toMatchObject({ ok: false, error: 'ligne 2 : montant déjà payé supérieur au montant de la facture (indiquez-le sans les pénalités)' });
     expect(rows[1]).toMatchObject({ ok: false, error: 'ligne 3 : montant déjà payé négatif' });
   });
 
@@ -96,8 +96,8 @@ describe('importInvoices', () => {
     const org = await createOrg();
     const { csv, mapping } = fullMapping(excelFr);
     const rows = mapRows(csv, mapping, 30);
-    expect(await importInvoices(org.id, rows)).toEqual({ created: 3, updated: 0, rejected: 0 });
-    expect(await importInvoices(org.id, rows)).toEqual({ created: 0, updated: 3, rejected: 0 });
+    expect(await importInvoices(org.id, rows)).toEqual({ created: 3, updated: 0, rejected: 0, keptPaid: [] });
+    expect(await importInvoices(org.id, rows)).toEqual({ created: 0, updated: 3, rejected: 0, keptPaid: [] });
   });
 
   it('une erreur en cours d’import n’en laisse aucune partie en base', async () => {
@@ -126,5 +126,32 @@ describe('decodeCsvBytes', () => {
   it('garde le décodage UTF-8 quand le fichier est en UTF-8', async () => {
     const { decodeCsvBytes } = await import('@/server/import/decode');
     expect(parseCsv(decodeCsvBytes(readFileSync('tests/fixtures/factures-excel-fr.csv'))).headers[3]).toBe('Échéance');
+  });
+});
+
+describe('réimport sans information de paiement', () => {
+  beforeEach(resetDb);
+
+  const file = (paid: string | null) =>
+    parseCsv(['N° facture;Client;Date facture;Montant TTC' + (paid === null ? '' : ';Déjà payé'), 'F-1;Dupont;01/09/2026;1000,00' + (paid === null ? '' : `;${paid}`)].join('\n'));
+  const load = async (orgId: string, paid: string | null, lower = false) => {
+    const csv = file(paid);
+    return importInvoices(orgId, mapRows(csv, guessMapping(csv.headers) as never, 30), lower);
+  };
+
+  it.each([['colonne absente', null], ['cellule vide', '']])('%s : une facture payée le reste', async (_, paid) => {
+    const org = await createOrg();
+    await load(org.id, '1000,00');
+    expect((await load(org.id, paid)).keptPaid).toEqual([]);
+    expect(await prisma.payment.findMany({ select: { amount: true } })).toEqual([{ amount: 100_000 }]);
+  });
+
+  it('0 explicite : conservé et signalé, appliqué seulement sur confirmation', async () => {
+    const org = await createOrg();
+    await load(org.id, '1000,00');
+    expect((await load(org.id, '0')).keptPaid).toEqual([{ number: 'F-1', recorded: 100_000, file: 0 }]);
+    expect(await prisma.payment.count()).toBe(1);
+    expect((await load(org.id, '0', true)).keptPaid).toEqual([]);
+    expect(await prisma.payment.count()).toBe(0);
   });
 });

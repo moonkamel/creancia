@@ -35,6 +35,8 @@ export interface DebtorView {
   plan: { id: string; status: 'ACCEPTE' | 'EN_ATTENTE'; installments: DebtorInstallment[] } | null;
   dispute: { reason: string; createdAt: Date } | null;
   onlinePayment: boolean;
+  /** Prélèvement validé, en attente de la banque : pas de second paiement en ligne. */
+  pendingDebit: boolean;
 }
 
 /** Répartit les paiements reçus depuis l'acceptation sur les mensualités, dans l'ordre. */
@@ -109,5 +111,6 @@ export async function getDebtorView(invoiceId: string, today: ISODate): Promise<
       : null,
     dispute: dispute ? { reason: dispute.reason, createdAt: dispute.createdAt } : null,
     onlinePayment: !!process.env.STRIPE_SECRET_KEY && !!org.stripeAccountId && org.stripeChargesEnabled,
+    pendingDebit: s.sepaHolds.length > 0,
   };
 }

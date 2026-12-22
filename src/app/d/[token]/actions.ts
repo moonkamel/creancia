@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation';
 import { todayParis } from '@/domain/dates';
 import { proposePlan, recordDebtorProof, reportDispute, startCheckout } from '@/server/debtor/actions';
+import { InvoiceBusyError } from '@/server/lock';
 import { getGateway } from '@/server/payments/gateway';
 import { verifyDebtorToken } from '@/server/tokens';
 
@@ -19,23 +20,36 @@ function invoiceOf(token: string): string | null {
 const outcome = (r: { ok: true; message: string } | { ok: false; error: string }): DebtorFormState =>
   r.ok ? { done: r.message, error: null } : { done: null, error: r.error };
 
+/** Facture occupée : un message lisible plutôt qu'une page d'erreur. */
+async function orBusy(run: () => Promise<DebtorFormState>): Promise<DebtorFormState> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof InvoiceBusyError) return { done: null, error: e.message };
+    throw e;
+  }
+}
+
 export async function proposePlanAction(token: string, _: DebtorFormState, formData: FormData): Promise<DebtorFormState> {
   const invoiceId = invoiceOf(token);
   if (!invoiceId) return { done: null, error: EXPIRED };
-  await recordDebtorProof(invoiceId, 'ECHEANCIER');
   const count = Number.parseInt(String(formData.get('count') ?? ''), 10);
   const firstDate = String(formData.get('firstDate') ?? '');
-  return outcome(await proposePlan(invoiceId, { count, firstDate }, todayParis()));
+  return orBusy(async () => {
+    await recordDebtorProof(invoiceId, 'ECHEANCIER');
+    return outcome(await proposePlan(invoiceId, { count, firstDate }, todayParis()));
+  });
 }
 
 export async function disputeAction(token: string, _: DebtorFormState, formData: FormData): Promise<DebtorFormState> {
   const invoiceId = invoiceOf(token);
   if (!invoiceId) return { done: null, error: EXPIRED };
-  await recordDebtorProof(invoiceId, 'LITIGE');
   const files = formData.getAll('pieces').filter((f): f is File => f instanceof File);
-  return outcome(
-    await reportDispute(invoiceId, { reason: String(formData.get('reason') ?? ''), comment: String(formData.get('comment') ?? ''), files }, todayParis()),
-  );
+  const input = { reason: String(formData.get('reason') ?? ''), comment: String(formData.get('comment') ?? ''), files };
+  return orBusy(async () => {
+    await recordDebtorProof(invoiceId, 'LITIGE');
+    return outcome(await reportDispute(invoiceId, input, todayParis()));
+  });
 }
 
 export async function checkoutAction(token: string, _: DebtorFormState): Promise<DebtorFormState> {

@@ -47,6 +47,9 @@ async function safely(orgId: string, what: string, fn: () => Promise<void>) {
 const activePlan = (invoiceId: string) =>
   prisma.paymentPlan.findFirst({ where: { invoiceId, status: { in: ['ACCEPTE', 'EN_ATTENTE'] } }, include: { installments: true } });
 
+const openProcedureOf = (invoiceId: string) =>
+  prisma.procedure.findFirst({ where: { invoiceId, status: { notIn: ['REGLEE', 'ABANDONNEE'] } }, select: { id: true, type: true } });
+
 export async function proposePlan(
   invoiceId: string,
   p: { count: number; firstDate: ISODate },
@@ -68,7 +71,9 @@ export async function proposePlan(
     if (await activePlan(invoiceId)) return null;
     // Après un échéancier non respecté, toute nouvelle proposition passe par l'entreprise.
     const broken = await prisma.paymentPlan.count({ where: { invoiceId, status: 'ROMPU' } });
-    const auto = verdict.decision === 'AUTO' && broken === 0;
+    // Relue sous le verrou : dossier chez le commissaire, l'entreprise décide elle-même.
+    const procedureOpen = !!(await openProcedureOf(invoiceId));
+    const auto = verdict.decision === 'AUTO' && broken === 0 && !procedureOpen;
     const plan = await prisma.paymentPlan.create({
       data: {
         organisationId: s.organisationId,
@@ -81,7 +86,7 @@ export async function proposePlan(
         installments: { create: schedule },
       },
     });
-    return { plan, auto };
+    return { plan, auto, procedureOpen };
   });
   if (!created) return { ok: false, error: 'Un échéancier est déjà en place pour cette facture.' };
   const { plan, auto: accepted } = created;
@@ -91,6 +96,7 @@ export async function proposePlan(
   const mail = {
     orgName: s.organisation.name, clientName: s.client.name, invoiceId, invoiceNumber: s.number,
     installments: schedule, iban: s.organisation.iban, bic: s.organisation.bic, chargesLeftOut,
+    procedureOpen: created.procedureOpen,
   };
   const boss = bossEmail(s);
   if (boss) await safely(s.organisationId, 'echeancier.dirigeant', () => notifyBossPlan(transport, boss, mail, accepted));
@@ -142,11 +148,8 @@ export async function reportDispute(
   const created = await withInvoiceLock(invoiceId, async () => {
     if (await prisma.dispute.findFirst({ where: { invoiceId, status: 'OUVERT' } })) return false;
     // Relue sous le verrou : un dossier envoyé pendant que le client remplissait le formulaire compte.
-    const openProcedure = await prisma.procedure.findFirst({
-      where: { invoiceId, status: { notIn: ['REGLEE', 'ABANDONNEE'] } },
-      select: { id: true, type: true },
-    });
-    await prisma.dispute.create({
+    const openProcedure = await openProcedureOf(invoiceId);
+    const createDispute = prisma.dispute.create({
       data: {
         organisationId: s.organisationId,
         invoiceId,
@@ -157,10 +160,12 @@ export async function reportDispute(
         },
       },
     });
-    await prisma.invoice.update({ where: { id: invoiceId }, data: { contested: true } });
+    await prisma.$transaction([createDispute, prisma.invoice.update({ where: { id: invoiceId }, data: { contested: true } })]);
     return { openProcedure };
   }).catch(async (e) => {
-    await dropSaved();
+    // Les pièces d'un litige enregistré ne sont jamais effacées, même si la suite a échoué.
+    const kept = await prisma.proofPiece.count({ where: { filePath: { in: saved.map((f) => f.path) } } });
+    if (kept === 0) await dropSaved();
     throw e;
   });
   if (!created) {
@@ -235,6 +240,9 @@ export async function startCheckout(
   if (view.state === 'SOLDEE') return ALREADY_PAID;
   if (view.state === 'CONTESTEE') return CONTESTED;
   const s = (await loadInvoiceState(invoiceId)) as InvoiceState;
+  if (s.sepaHolds.length > 0) {
+    return { ok: false, error: 'Un prélèvement est déjà en cours pour cette facture : votre banque doit le confirmer, sous quelques jours.' };
+  }
   const accountId = s.organisation.stripeAccountId;
   if (!gateway || !accountId || !s.organisation.stripeChargesEnabled) {
     return { ok: false, error: "Le paiement en ligne n'est pas disponible : vous pouvez régler par virement." };

@@ -56,7 +56,14 @@ export async function addProcedureEventAction(procedureId: string, formData: For
 
 export async function resendDossierAction(procedureId: string): Promise<void> {
   const { user, organisation, invoiceId } = await ownProcedure(procedureId);
-  const r = await resendDossier(organisation.id, procedureId, user.email, { now: new Date() });
+  let result: string;
+  try {
+    const r = await resendDossier(organisation.id, procedureId, user.email, { now: new Date() });
+    result = r.ok ? 'ok' : r.error;
+  } catch (e) {
+    console.error('Renvoi du dossier :', e);
+    result = dossierErrorMessage(e);
+  }
   revalidatePath(`/factures/${invoiceId}`);
-  redirect(`/factures/${invoiceId}?renvoi=${encodeURIComponent(r.ok ? 'ok' : r.error)}`);
+  redirect(`/factures/${invoiceId}?renvoi=${encodeURIComponent(result)}`);
 }

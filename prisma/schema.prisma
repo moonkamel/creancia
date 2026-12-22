@@ -165,8 +165,20 @@ model Invoice {
   disputes             Dispute[]
   paymentPlans         PaymentPlan[]
   procedures           Procedure[]
+  sepaHolds            SepaHold[]
 
   @@unique([organisationId, number])
+}
+
+/// Prélèvement SEPA validé par le client, en attente de la réponse de sa banque : pas de relance entre-temps.
+model SepaHold {
+  /// Identifiant de la session Checkout Stripe.
+  sessionId String   @id
+  invoiceId String
+  invoice   Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([invoiceId])
 }
 
 model Payment {

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/server/db';
-import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
+import { UncertainSendError, type MailTransport, type OutgoingMail } from '@/server/mail/transport';
 import { runReminderTick } from '@/server/reminders/engine';
 import { approveMessage, setPaused } from '@/server/reminders/decisions';
 import { getReminderStatus } from '@/server/reminders/status';
@@ -9,7 +9,7 @@ import { addPayment } from '@/server/repos/invoices';
 import { ensureScenario, setActivation } from '@/server/repos/scenarios';
 import type { PaidSession, PaymentGateway } from '@/server/payments/gateway';
 import { verifyDebtorToken } from '@/server/tokens';
-import { withInvoiceLock } from '@/server/lock';
+import { LOCK_LIMITS, withInvoiceLock } from '@/server/lock';
 import { createOrg, resetDb } from '../helpers/db';
 
 const CLIENT_EMAIL = 'compta@dupont.fr';
@@ -250,6 +250,21 @@ describe('runReminderTick', () => {
     expect((await messages())[0].status).toBe('ANNULE');
   });
 
+  it('facture occupée trop longtemps : le message attend le passage suivant, sans échec', async () => {
+    const { invoice } = await setup();
+    await tick('2026-09-25');
+    const waitMs = LOCK_LIMITS.waitMs;
+    LOCK_LIMITS.waitMs = 200;
+    try {
+      const r = await withInvoiceLock(invoice.id, () => tick('2026-09-26'), { waitMs: 5_000, holdMs: 20_000 });
+      expect(r).toMatchObject({ sent: 0, failed: 0, deferred: 1 });
+      expect((await messages())[0].status).toBe('PLANIFIE');
+    } finally {
+      LOCK_LIMITS.waitMs = waitMs;
+    }
+    expect((await tick('2026-09-27')).sent).toBe(1);
+  });
+
   it('message approuvé envoyé sans préavis', async () => {
     const { consume } = await setup();
     await consume('CONSTAT', '2026-10-02', 'APPROUVE');
@@ -341,6 +356,20 @@ describe('runReminderTick', () => {
     failFor = null;
     expect(await approveMessage(m.id, 'marie', '2026-09-27')).toEqual({ ok: true });
     expect((await tick('2026-09-27')).sent).toBe(1);
+  });
+
+  it('envoi à l’issue incertaine : jamais renvoyé tout seul', async () => {
+    await setup();
+    await tick('2026-09-25');
+    let calls = 0;
+    const silent: MailTransport = { async send() { calls++; throw new UncertainSendError('Brevo ne répond pas'); } };
+    for (const day of ['2026-09-26', '2026-09-27', '2026-09-28']) {
+      await runReminderTick({ today: day, now: new Date(`${day}T08:00:00Z`), transport: silent, draft: null });
+    }
+    expect(calls).toBe(1);
+    const [m] = await messages();
+    expect(m.status).toBe('ECHEC');
+    expect(m.error).toContain('avant de le renvoyer');
   });
 
   it('envoi interrompu (message resté en cours) : passe en ECHEC au passage suivant', async () => {
@@ -442,6 +471,7 @@ describe('synchronisation Stripe avant envoi', () => {
     async onboardingLink() { return 'https://connect.example'; },
     async chargesEnabled() { return true; },
     async createCheckout() { return { url: 'https://checkout.example', sessionId: 'cs_x' }; },
+    async listPendingDebits() { return []; },
     async listPaidSessions() {
       if (down) throw new Error('Stripe injoignable');
       return sessions;
