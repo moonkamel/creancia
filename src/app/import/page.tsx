@@ -1,3 +1,5 @@
+import { InboundAddress } from '@/components/InboundAddress';
+import { ensureInboundAddress } from '@/server/invoices/inbound';
 import { requireOrganisation } from '@/server/session';
 import { Importer } from './Importer';
 import { PdfDrop } from './PdfDrop';
@@ -5,7 +7,8 @@ import { PdfDrop } from './PdfDrop';
 export const metadata = { title: 'Importer des factures — Créancia' };
 
 export default async function ImportPage() {
-  await requireOrganisation();
+  const { organisation } = await requireOrganisation();
+  const address = await ensureInboundAddress(organisation.id);
   return (
     <section className="stack">
       <h1>Importer des factures</h1>
@@ -19,6 +22,12 @@ export default async function ImportPage() {
         <p>Déposez un tableau Excel ou CSV, par exemple un export de votre logiciel de facturation.</p>
         <Importer />
       </div>
+      {address && (
+        <div className="card stack">
+          <h2>Recevoir vos factures par e-mail</h2>
+          <InboundAddress address={address} />
+        </div>
+      )}
     </section>
   );
 }

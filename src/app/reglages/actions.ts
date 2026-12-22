@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { recordAudit } from '@/server/audit';
+import { renewInboundAddress } from '@/server/invoices/inbound';
 import { connectStripe } from '@/server/payments/connect';
 import { getGateway } from '@/server/payments/gateway';
 import { parseFrenchAmount } from '@/server/import/csv';
@@ -61,4 +62,11 @@ export async function chooseBailiffAction(formData: FormData): Promise<void> {
   }
   await recordAudit(organisation.id, user.email, 'commissaire.choisi', { bailiffId });
   redirect('/reglages?commissaire=ok');
+}
+
+export async function renewInboundAddressAction(): Promise<void> {
+  const { user, organisation } = await requireOrganisation();
+  await renewInboundAddress(organisation.id);
+  await recordAudit(organisation.id, user.email, 'ADRESSE_RECEPTION_CHANGEE', {});
+  revalidatePath('/reglages');
 }

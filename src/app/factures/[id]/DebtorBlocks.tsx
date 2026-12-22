@@ -4,7 +4,7 @@ import { installmentStatus } from '@/domain/plan';
 import { formatDate } from '@/lib/format';
 import type { DebtorInstallment } from '@/server/debtor/view';
 import { decidePlanAction, resolveDisputeAction } from './actions';
-import { CopyLink } from './CopyLink';
+import { CopyField } from '@/components/CopyField';
 
 const PLAN_LABELS = {
   EN_ATTENTE: 'Proposé par votre client : à examiner',
@@ -98,7 +98,7 @@ export function ClientSpaceLink({ url }: { url: string }) {
       <p className="muted">
         Votre client y paie en ligne ou par virement, propose un échéancier ou signale un problème. Chaque relance contient déjà ce lien ; copiez-le pour l&apos;envoyer vous-même (valable 60 jours).
       </p>
-      <CopyLink url={url} />
+      <CopyField value={url} label="Lien de l'espace client" button="Copier le lien de l'espace client" done="Lien copié" />
     </div>
   );
 }

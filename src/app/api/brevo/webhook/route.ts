@@ -1,6 +1,6 @@
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { recordMailEvent } from '@/server/mail/events';
+import { sameToken } from '@/server/webhook-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,12 +10,6 @@ const Payload = z.object({
   email: z.string().optional(),
   ts_event: z.number().optional(),
 });
-
-function sameToken(header: string, token: string): boolean {
-  const a = Buffer.from(header);
-  const b = Buffer.from(`Bearer ${token}`);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 /** Webhook Brevo : remise et rejet des relances (authentification « Bearer »). */
 export async function POST(req: Request): Promise<Response> {

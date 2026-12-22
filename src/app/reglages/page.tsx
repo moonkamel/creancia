@@ -1,8 +1,10 @@
+import { InboundAddress } from '@/components/InboundAddress';
+import { ensureInboundAddress } from '@/server/invoices/inbound';
 import { getGateway } from '@/server/payments/gateway';
 import { refreshStripeStatus } from '@/server/payments/connect';
 import { requireOrganisation } from '@/server/session';
 import { listActiveBailiffs } from '@/server/repos/bailiffs';
-import { chooseBailiffAction, connectStripeAction } from './actions';
+import { chooseBailiffAction, connectStripeAction, renewInboundAddressAction } from './actions';
 import { SettingsForm } from './SettingsForm';
 
 export const dynamic = 'force-dynamic';
@@ -65,6 +67,7 @@ async function BailiffChoice({ current, saved, unknown }: { current: string | nu
 export default async function ReglagesPage({ searchParams }: { searchParams: Promise<{ stripe?: string; commissaire?: string }> }) {
   const { organisation: o } = await requireOrganisation();
   const { stripe, commissaire } = await searchParams;
+  const address = await ensureInboundAddress(o.id);
   return (
     <section className="stack">
       <h1>Réglages</h1>
@@ -79,6 +82,16 @@ export default async function ReglagesPage({ searchParams }: { searchParams: Pro
           planMaxInstallments: String(o.planMaxInstallments),
         }}
       />
+      {address && (
+        <>
+          <h2>Recevoir vos factures par e-mail</h2>
+          <InboundAddress address={address} />
+          <form action={renewInboundAddressAction} className="stack">
+            <p className="muted small">Vous recevez des documents indésirables ? Changez d&apos;adresse : l&apos;ancienne cessera aussitôt de fonctionner.</p>
+            <div><button type="submit" className="secondary">Changer d&apos;adresse</button></div>
+          </form>
+        </>
+      )}
       <h2>Paiement en ligne</h2>
       <OnlinePayment orgId={o.id} accountId={o.stripeAccountId} enabled={o.stripeChargesEnabled} back={stripe === 'retour'} />
       <h2>Commissaire de justice</h2>
