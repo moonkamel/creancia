@@ -34,11 +34,20 @@ const SIGNATURES: Record<string, number[][]> = {
   '.jpeg': [[0xff, 0xd8, 0xff]],
 };
 
-function contentMatches(ext: string, head: Uint8Array): boolean {
+export function contentMatches(ext: string, head: Uint8Array): boolean {
   const expected = SIGNATURES[ext];
   // Un e-mail (.eml) est du texte : aucun octet nul au début.
   if (!expected) return !head.includes(0);
   return expected.some((sig) => sig.every((b, i) => head[i] === b));
+}
+
+/** Range des octets déjà contrôlés dans UPLOAD_DIR/<orgId>/. */
+export async function saveBytes(orgId: string, originalName: string, bytes: Uint8Array): Promise<{ path: string; originalName: string }> {
+  const dir = orgDir(orgId);
+  await mkdir(dir, { recursive: true });
+  const target = path.join(dir, `${randomUUID()}-${safeName(originalName)}`);
+  await writeFile(target, bytes);
+  return { path: target, originalName };
 }
 
 /** Enregistre une pièce justificative dans UPLOAD_DIR/<orgId>/. */
@@ -49,13 +58,9 @@ export async function saveUpload(orgId: string, file: File): Promise<{ path: str
     throw new Error('Type de fichier non accepté : PDF, PNG, JPEG ou e-mail (.eml) uniquement.');
   }
   if (file.size > MAX_UPLOAD_BYTES) throw new Error('Fichier trop volumineux : 10 Mo au maximum.');
-  const dir = orgDir(orgId);
   const bytes = Buffer.from(await file.arrayBuffer());
   if (!contentMatches(ext, bytes.subarray(0, 1024))) {
     throw new Error(`Le contenu de « ${file.name} » ne correspond pas à son extension : vérifiez le fichier.`);
   }
-  await mkdir(dir, { recursive: true });
-  const target = path.join(dir, `${randomUUID()}-${safeName(file.name)}`);
-  await writeFile(target, bytes);
-  return { path: target, originalName: file.name };
+  return saveBytes(orgId, file.name, bytes);
 }
