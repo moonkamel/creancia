@@ -34,7 +34,7 @@ async function setup() {
     where: { id: org.id },
     data: { iban: 'FR7630006000011234567890189', stripeAccountId: 'acct_1', stripeChargesEnabled: true, planMaxInstallments: 3 },
   });
-  await prisma.user.create({ data: { email: BOSS, organisationId: org.id } });
+  await prisma.user.create({ data: { email: BOSS, organisationId: org.id, memberships: { create: { organisationId: org.id } } } });
   await ensureScenario(org.id);
   await setActivation(org.id, true);
   const client = await prisma.client.create({ data: { organisationId: org.id, name: 'Dupont BTP', commercant: 'OUI', email: CLIENT } });

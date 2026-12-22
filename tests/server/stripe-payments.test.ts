@@ -19,7 +19,7 @@ async function setup() {
   await prisma.referenceRate.createMany({ data: [{ start: '2026-07-01', bceRefiPct: 2.4, legalRateProPct: 3 }] });
   const org = await createOrg();
   await prisma.organisation.update({ where: { id: org.id }, data: { iban: 'FR7630006000011234567890189', stripeAccountId: 'acct_1', stripeChargesEnabled: true } });
-  await prisma.user.create({ data: { email: BOSS_EMAIL, organisationId: org.id } });
+  await prisma.user.create({ data: { email: BOSS_EMAIL, organisationId: org.id, memberships: { create: { organisationId: org.id } } } });
   const scenario = await ensureScenario(org.id);
   await setActivation(org.id, true);
   const client = await prisma.client.create({ data: { organisationId: org.id, name: 'Dupont BTP', commercant: 'OUI', email: 'compta@dupont.fr' } });

@@ -1,5 +1,5 @@
 import { orgDir } from '@/server/storage';
-import { BOSS_ORDER } from '@/server/boss';
+import { BOSS_MEMBERS } from '@/server/boss';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -150,11 +150,11 @@ async function mailDossier(
     where: { id: procedureId, organisationId: orgId },
     include: {
       bailiff: true,
-      invoice: { include: { client: true, organisation: { include: { users: { orderBy: BOSS_ORDER } } } } },
+      invoice: { include: { client: true, organisation: { include: { members: BOSS_MEMBERS } } } },
     },
   });
   const org = p.invoice.organisation;
-  const boss = org.users[0]?.email ?? null;
+  const boss = org.members[0]?.user.email ?? null;
   const replyTo = org.replyToEmail ?? boss ?? undefined;
   const view = await getInvoiceView(orgId, p.invoiceId, todayParis(p.sentAt));
   const subject = `Dossier de recouvrement — ${org.name} contre ${p.invoice.client.name}, facture ${p.invoice.number}`;

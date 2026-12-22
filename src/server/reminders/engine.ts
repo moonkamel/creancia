@@ -1,5 +1,5 @@
 import { orgDir } from '@/server/storage';
-import { BOSS_ORDER } from '@/server/boss';
+import { findBoss } from '@/server/boss';
 import { InvoiceBusyError, withInvoiceLock } from '@/server/lock';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -19,8 +19,14 @@ import { debtorLink } from '@/server/tokens';
 import { checkPlans } from '@/server/debtor/company';
 import { getGateway, type PaymentGateway } from '@/server/payments/gateway';
 import { syncStripe } from '@/server/payments/record';
+import { alertStaleSources, staleSources } from '@/server/payments/freshness';
+import { getBankProvider } from '@/server/bank/bridge';
+import type { BankProvider } from '@/server/bank/provider';
+import { syncBanks } from '@/server/bank/sync';
+import type { InvoicingProvider } from '@/server/invoicing/provider';
+import { syncInvoicing } from '@/server/invoicing/sync';
 import { checkCollectiveProcedures, type BodaccReport } from '@/server/bodacc';
-import { sendApprovalRequest, sendDailyNotice, sendStripeSyncAlert, type NoticeLine } from './notify';
+import { sendApprovalRequest, sendDailyNotice, type NoticeLine } from './notify';
 import {
   blockFor, bossEmail, chargesFor, loadInvoiceState, loadOrgInvoiceStates, outstandingOf, type InvoiceState,
 } from './state';
@@ -33,7 +39,7 @@ export interface TickReport {
   failed: number;
   postponed: number;
   plansBroken: number;
-  /** Messages dus retenus : synchronisation Stripe trop ancienne, ou facture occupée. */
+  /** Messages dus retenus : paiements pas relus récemment, ou facture occupée. */
   deferred: number;
   /** Contrôle hebdomadaire des procédures collectives au BODACC. */
   bodacc: BodaccReport;
@@ -46,6 +52,10 @@ export interface TickOptions {
   draft?: DraftFn | null;
   /** Passerelle de paiement ; par défaut celle du serveur (absente sans clé Stripe). */
   gateway?: PaymentGateway | null;
+  /** Accès bancaire ; par défaut celui du serveur (absent sans clés Bridge). */
+  bank?: BankProvider | null;
+  /** Accès au logiciel de facturation à partir du jeton d'une entreprise ; par défaut Pennylane. */
+  invoicing?: (token: string) => InvoicingProvider;
   /** Accès au BODACC ; par défaut `fetch`, sauf si CREANCIA_BODACC=off (tests). */
   fetchImpl?: typeof fetch;
 }
@@ -88,12 +98,13 @@ async function sendDue(today: ISODate, now: Date, transport: MailTransport, rate
     },
     orderBy: { createdAt: 'asc' },
   });
-  const stale = await staleStripeOrgs(now);
+  const stale = await staleSources(now);
   for (const msg of due) {
-    if (stale.has(msg.organisationId)) {
-      // Paiements Stripe pas relus depuis 24 h : le message attend, il n'est pas annulé.
+    const sources = stale.get(msg.organisationId);
+    if (sources) {
+      // Paiements pas relus récemment (Stripe, banque ou facturation) : le message attend, il n'est pas annulé.
       report.deferred++;
-      await alertStaleSync(msg.organisationId, today, transport);
+      await alertStaleSources(msg.organisationId, sources, today, transport);
       continue;
     }
     if (!(await transition(msg.id, msg.status, { status: 'ENVOI_EN_COURS', claimedAt: now }))) continue;
@@ -117,35 +128,6 @@ async function sendDue(today: ISODate, now: Date, transport: MailTransport, rate
   }
 }
 
-/** Fraîcheur exigée de la synchronisation Stripe avant tout envoi à un client. */
-const STRIPE_SYNC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-
-/** Entreprises encaissant par Stripe dont les paiements n'ont pas été relus depuis plus de 24 h. */
-async function staleStripeOrgs(now: Date): Promise<Set<string>> {
-  const limit = new Date(now.getTime() - STRIPE_SYNC_MAX_AGE_MS);
-  const orgs = await prisma.organisation.findMany({
-    where: { stripeAccountId: { not: null }, stripeChargesEnabled: true, OR: [{ stripeSyncedAt: null }, { stripeSyncedAt: { lt: limit } }] },
-    select: { id: true },
-  });
-  return new Set(orgs.map((o) => o.id));
-}
-
-async function alertStaleSync(orgId: string, today: ISODate, transport: MailTransport) {
-  const { count } = await prisma.organisation.updateMany({
-    where: { id: orgId, OR: [{ stripeSyncAlertedOn: null }, { stripeSyncAlertedOn: { not: today } }] },
-    data: { stripeSyncAlertedOn: today },
-  });
-  if (count === 0) return;
-  const boss = await prisma.user.findFirst({ where: { organisationId: orgId }, orderBy: BOSS_ORDER });
-  if (!boss) return;
-  try {
-    await sendStripeSyncAlert(transport, boss.email);
-  } catch (e) {
-    await prisma.organisation.update({ where: { id: orgId }, data: { stripeSyncAlertedOn: null } });
-    await recordAudit(orgId, ACTOR, 'notification.echec', { quoi: 'stripe.synchro', erreur: (e as Error).message });
-  }
-}
-
 /** Délai au-delà duquel un envoi resté « en cours » est considéré comme interrompu. */
 const CLAIM_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -160,7 +142,7 @@ async function failInterrupted(now: Date, report: TickReport) {
 }
 
 /** Blocages que le dirigeant lève lui-même : l'étape prévue doit rester disponible. */
-const RESUMABLE_BLOCKS: BlockReason[] = ['RELANCES_INACTIVES', 'PAUSE'];
+const RESUMABLE_BLOCKS: BlockReason[] = ['RELANCES_INACTIVES', 'PAUSE', 'VIREMENT_A_CONFIRMER'];
 
 async function sendOne(
   msg: { id: string; invoiceId: string; organisationId: string; status: MessageStatus; kind: StepKind; subject: string; body: string; attempts: number; aiUsed: boolean },
@@ -378,7 +360,7 @@ async function resendApprovalRequests(orgId: string, now: Date, transport: MailT
     include: { invoice: { include: { client: true } } },
   });
   if (!unsent.length) return;
-  const boss = await prisma.user.findFirst({ where: { organisationId: orgId }, orderBy: BOSS_ORDER });
+  const boss = await findBoss(orgId);
   for (const m of unsent) {
     // Réservation : une exécution concurrente ne renvoie pas la même demande.
     const { count } = await prisma.message.updateMany({
@@ -398,7 +380,7 @@ async function sendNotices(orgId: string, today: ISODate, transport: MailTranspo
     orderBy: { createdAt: 'asc' },
   });
   if (!pending.length) return;
-  const boss = await prisma.user.findFirst({ where: { organisationId: orgId }, orderBy: BOSS_ORDER });
+  const boss = await findBoss(orgId);
   if (!boss) return;
   // On réserve d'abord, pour qu'une exécution concurrente n'envoie pas un second préavis.
   const claimed = [];
@@ -430,6 +412,10 @@ export async function runReminderTick(opts: TickOptions): Promise<TickReport> {
 
   const gateway = opts.gateway === undefined ? getGateway() : opts.gateway;
   if (gateway) await syncStripe(gateway, now, transport);
+  // La banque avant la facturation : le virement réel, daté, prime sur un simple « payée ».
+  const bank = opts.bank === undefined ? getBankProvider() : opts.bank;
+  if (bank) await syncBanks(bank, now, transport);
+  await syncInvoicing(now, opts.invoicing);
   if (opts.fetchImpl || process.env.CREANCIA_BODACC !== 'off') {
     try {
       report.bodacc = await checkCollectiveProcedures(today, now, { fetchImpl: opts.fetchImpl, transport });

@@ -1,4 +1,4 @@
-import { BOSS_ORDER } from '@/server/boss';
+import { BOSS_MEMBERS } from '@/server/boss';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { formatEuros } from '@/domain/compose';
@@ -83,7 +83,7 @@ async function loadInvoice(orgId: string, invoiceId: string) {
       proofPieces: true,
       disputes: true,
       messages: { where: { status: 'ENVOYE' } },
-      organisation: { include: { users: { orderBy: BOSS_ORDER } } },
+      organisation: { include: { members: BOSS_MEMBERS } },
     },
   });
   if (!inv) throw new Error('Facture introuvable');
@@ -125,7 +125,7 @@ export async function loadSummaryData(
       name: inv.organisation.name,
       siren: inv.organisation.siren,
       address: inv.organisation.address,
-      email: inv.organisation.replyToEmail ?? inv.organisation.users[0]?.email ?? null,
+      email: inv.organisation.replyToEmail ?? inv.organisation.members[0]?.user.email ?? null,
     },
     debtor: { name: inv.client.name, siren: inv.client.siren, email: inv.client.email },
     invoice: { number: inv.number, issueDate: inv.issueDate, dueDate: inv.dueDate, amountTtc: inv.amountTtc },

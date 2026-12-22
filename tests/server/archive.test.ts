@@ -25,7 +25,7 @@ async function setup() {
   });
   const org = await createOrg({ commercant: 'OUI' });
   await prisma.organisation.update({ where: { id: org.id }, data: { address: '3 rue Verte, 69001 Lyon' } });
-  await prisma.user.create({ data: { email: 'marie@atelier.fr', organisationId: org.id } });
+  await prisma.user.create({ data: { email: 'marie@atelier.fr', organisationId: org.id, memberships: { create: { organisationId: org.id } } } });
   const client = await prisma.client.create({
     data: { organisationId: org.id, name: 'Studio Néon', siren: '552100554', email: 'compta@neon.fr', commercant: 'OUI' },
   });

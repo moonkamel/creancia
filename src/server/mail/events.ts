@@ -1,5 +1,5 @@
 import { orgDir } from '@/server/storage';
-import { BOSS_ORDER } from '@/server/boss';
+import { findBoss } from '@/server/boss';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { recordAudit } from '@/server/audit';
@@ -99,7 +99,7 @@ async function recordBounce(e: MailEvent, msg: EventMessage, transport?: MailTra
 }
 
 async function alertBounce(e: MailEvent, msg: EventMessage, transport?: MailTransport): Promise<void> {
-  const boss = await prisma.user.findFirst({ where: { organisationId: msg.organisationId }, orderBy: BOSS_ORDER });
+  const boss = await findBoss(msg.organisationId);
   const address = e.email || msg.invoice.client.email || '';
   if (boss) {
     await send(transport ?? getTransport(), boss.email, 'Créancia', `Relance non reçue par ${msg.invoice.client.name}`, [

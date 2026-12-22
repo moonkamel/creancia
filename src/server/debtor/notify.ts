@@ -108,13 +108,26 @@ export async function notifyBossDebitFailed(transport: MailTransport, to: string
 
 /** Au dirigeant : paiement reçu en ligne. */
 export async function notifyBossPayment(
-  transport: MailTransport, to: string, d: { clientName: string; invoiceId: string; invoiceNumber: string; amount: Cents; procedureOpen?: boolean },
+  transport: MailTransport, to: string, d: { clientName: string; invoiceId: string; invoiceNumber: string; amount: Cents; procedureOpen?: boolean; means?: 'en ligne' | 'par virement' },
 ) {
   await send(transport, to, 'Créancia', `Paiement reçu : ${formatEuros(d.amount)} pour la facture ${d.invoiceNumber}`, [
     'Bonjour,',
-    `${d.clientName} a payé ${formatEuros(d.amount)} en ligne pour la facture ${d.invoiceNumber}. Les relances sont arrêtées sur cette facture.`,
+    `${d.clientName} a payé ${formatEuros(d.amount)} ${d.means ?? 'en ligne'} pour la facture ${d.invoiceNumber}. Les relances sont arrêtées sur cette facture.`,
     ...(d.procedureOpen ? ['Un dossier est chez votre commissaire de justice : prévenez-le de ce paiement.'] : []),
     `Voir la facture : ${appUrl(`/factures/${d.invoiceId}`)}`,
+    SIGN_OFF,
+  ]);
+}
+
+/** Virements reçus dont la facture n'est pas certaine : les relances concernées attendent. */
+export async function notifyBossTransfers(transport: MailTransport, to: string, transfers: Array<{ date: ISODate; amount: Cents; label: string }>) {
+  const n = transfers.length;
+  await send(transport, to, 'Créancia', n > 1 ? `${n} virements à confirmer` : 'Un virement à confirmer', [
+    'Bonjour,',
+    `Votre compte a reçu ${n > 1 ? 'ces virements' : 'ce virement'}, qui ${n > 1 ? 'correspondent' : 'correspond'} peut-être à une facture :`,
+    transfers.map((t) => `- ${frDate(t.date)}, ${formatEuros(t.amount)} : ${t.label}`).join('\n'),
+    "Dites-nous de quelle facture il s'agit. En attendant, vos clients concernés ne sont pas relancés.",
+    `Répondre : ${appUrl('/virements')}`,
     SIGN_OFF,
   ]);
 }

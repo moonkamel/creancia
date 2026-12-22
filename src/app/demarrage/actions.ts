@@ -32,12 +32,12 @@ const OrganisationForm = z.object({
 
 export async function createOrganisation(_: string | null, formData: FormData): Promise<string | null> {
   const user = await requireUser();
-  if (user.organisationId) redirect('/');
+  if (await prisma.membership.count({ where: { userId: user.id } })) redirect('/');
   const parsed = OrganisationForm.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return parsed.error.issues[0]?.message ?? 'Formulaire incomplet.';
   if (!isValidSiren(parsed.data.siren)) return 'Ce numéro SIREN ne semble pas valide.';
 
-  const org = await prisma.organisation.create({ data: { ...parsed.data, users: { connect: { id: user.id } } } });
+  const org = await prisma.organisation.create({ data: { ...parsed.data, users: { connect: { id: user.id } }, members: { create: { userId: user.id, role: 'DIRIGEANT' } } } });
   await recordAudit(org.id, user.email, 'ORGANISATION_CREEE', { siren: org.siren });
   redirect('/');
 }

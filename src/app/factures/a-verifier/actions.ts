@@ -16,7 +16,7 @@ export type DecisionState = { error: string; exists?: ExistingInvoice };
 
 /** Un fichier par appel : le navigateur les envoie un à un et suit chacun. */
 export async function uploadInvoiceAction(formData: FormData): Promise<UploadResult> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('suivre');
   const file = formData.get('fichier');
   if (!(file instanceof File) || file.size === 0) return { error: 'Choisissez un fichier.' };
   try {
@@ -49,26 +49,26 @@ async function afterDecision(orgId: string, result: DecisionResult, number: stri
 }
 
 export async function confirmDraftAction(draftId: string, values: DraftValues, ack: boolean): Promise<DecisionState> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('suivre');
   const result = await confirmDraft(organisation.id, draftId, values, ack === true, user.email);
   return afterDecision(organisation.id, result, String(values.number).trim());
 }
 
 export async function attachDraftAction(draftId: string, number: string, ack: boolean): Promise<DecisionState> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('suivre');
   const result = await attachDraft(organisation.id, draftId, String(number), ack === true, user.email);
   return afterDecision(organisation.id, result, String(number).trim());
 }
 
 export async function discardDraftAction(draftId: string): Promise<void> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('suivre');
   await discardDraft(organisation.id, draftId, user.email);
   await goNext(organisation.id, '/factures/a-verifier');
 }
 
 /** Lecture demandée par le dirigeant : document d'un expéditeur inconnu, ou lecture interrompue. */
 export async function readDraftAction(draftId: string): Promise<void> {
-  const { organisation } = await requireOrganisation();
+  const { organisation } = await requireOrganisation('suivre');
   const own = await prisma.invoiceDraft.count({ where: { id: draftId, organisationId: organisation.id } });
   if (own) await readDraft(draftId, { reader: defaultReader(), allowAi: true });
   revalidatePath(`/factures/a-verifier/${draftId}`);
@@ -76,7 +76,7 @@ export async function readDraftAction(draftId: string): Promise<void> {
 
 /** Le dirigeant a pris note d'un e-mail non traité. */
 export async function dismissInboundProblemAction(emailId: string): Promise<void> {
-  const { organisation } = await requireOrganisation();
+  const { organisation } = await requireOrganisation('suivre');
   await dismissInboundProblem(organisation.id, emailId);
   revalidatePath('/');
   revalidatePath('/factures/a-verifier');

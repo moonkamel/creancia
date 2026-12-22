@@ -8,6 +8,7 @@ import { withInvoiceLock } from '@/server/lock';
 import { getTransport, type MailTransport } from '@/server/mail/transport';
 import { bossEmail, loadInvoiceState } from '@/server/reminders/state';
 import type { PaidSession, PaymentGateway } from './gateway';
+import { cancelPendingMessages } from './pending';
 
 export type RecordOutcome = 'CREE' | 'DEJA_VU' | 'IGNORE';
 
@@ -95,12 +96,6 @@ export async function syncStripe(gateway: PaymentGateway, now: Date, transport: 
     }
   }
   return result;
-}
-
-const PENDING_STATUSES = ['PLANIFIE', 'A_VALIDER', 'APPROUVE', 'REPORTE'] as const;
-
-function cancelPendingMessages(invoiceId: string, reason: string) {
-  return prisma.message.updateMany({ where: { invoiceId, status: { in: [...PENDING_STATUSES] } }, data: { status: 'ANNULE', cancelReason: reason } });
 }
 
 async function invoiceOfAccount(accountId: string, invoiceId: string | null) {

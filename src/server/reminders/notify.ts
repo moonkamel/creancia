@@ -48,15 +48,27 @@ export async function sendApprovalRequest(
   });
 }
 
-/** Au dirigeant, une fois par jour : Stripe n'a pas pu être relu, les relances attendent. */
-export async function sendStripeSyncAlert(transport: MailTransport, to: string): Promise<void> {
+export type PaymentSource = 'STRIPE' | 'BANQUE' | 'FACTURATION';
+
+const SOURCES: Record<PaymentSource, { what: string; subject: string; fix: string }> = {
+  STRIPE: { what: 'vos paiements Stripe', subject: 'Paiements Stripe non synchronisés', fix: 'Vérifiez votre compte Stripe (Réglages, Paiement en ligne).' },
+  BANQUE: {
+    what: 'votre compte bancaire', subject: 'Compte bancaire à reconnecter',
+    fix: 'Votre banque demande sans doute une nouvelle autorisation : reconnectez-la dans Réglages, Compte bancaire. Vous pouvez aussi la déconnecter et noter vos paiements vous-même.',
+  },
+  FACTURATION: { what: 'votre logiciel de facturation', subject: 'Logiciel de facturation à reconnecter', fix: 'Vérifiez le jeton dans Réglages, Logiciel de facturation.' },
+};
+
+/** Au dirigeant, une fois par jour : une source de paiements n'a pas pu être relue, les relances attendent. */
+export async function sendSyncAlert(transport: MailTransport, to: string, source: PaymentSource): Promise<void> {
+  const s = SOURCES[source];
   const text = [
     'Bonjour,',
-    "Créancia n'arrive plus à relire vos paiements Stripe depuis plus de 24 heures. Pour ne jamais relancer un client qui vient de payer, les relances prévues attendent : aucune n'est annulée.",
-    "Vérifiez votre compte Stripe (Réglages, Paiement en ligne). Les envois reprendront d'eux-mêmes dès que la synchronisation refonctionne.",
+    `Créancia n'arrive plus à relire ${s.what}. Pour ne jamais relancer un client qui vient de payer, les relances prévues attendent : aucune n'est annulée.`,
+    `${s.fix} Les envois reprendront d'eux-mêmes dès que la synchronisation refonctionne.`,
     "L'équipe Créancia",
   ].join('\n\n');
-  await transport.send({ to, fromName: 'Créancia', subject: 'Paiements Stripe non synchronisés : relances suspendues', text, html: textToHtml(text) });
+  await transport.send({ to, fromName: 'Créancia', subject: `${s.subject} : relances suspendues`, text, html: textToHtml(text) });
 }
 
 const frDate = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;

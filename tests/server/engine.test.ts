@@ -38,7 +38,7 @@ async function setup(opts: { amountTtc?: number; commercant?: 'OUI' | 'NON'; ema
   }
   const org = await createOrg();
   await prisma.organisation.update({ where: { id: org.id }, data: { iban: 'FR7630006000011234567890189' } });
-  await prisma.user.create({ data: { email: BOSS_EMAIL, organisationId: org.id } });
+  await prisma.user.create({ data: { email: BOSS_EMAIL, organisationId: org.id, memberships: { create: { organisationId: org.id } } } });
   const scenario = await ensureScenario(org.id);
   if (opts.activate !== false) await setActivation(org.id, true);
   const client = await prisma.client.create({

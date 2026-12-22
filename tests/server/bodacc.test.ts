@@ -20,7 +20,7 @@ const NOW = new Date('2026-11-15T08:00:00Z');
 
 async function setup(opts: { siren?: string | null; paid?: boolean } = {}) {
   const org = await createOrg();
-  await prisma.user.create({ data: { email: 'marie@atelier.fr', organisationId: org.id } });
+  await prisma.user.create({ data: { email: 'marie@atelier.fr', organisationId: org.id, memberships: { create: { organisationId: org.id } } } });
   const client = await prisma.client.create({
     data: { organisationId: org.id, name: 'Studio Néon', siren: opts.siren === undefined ? '552100554' : opts.siren, email: 'compta@neon.fr', commercant: 'OUI' },
   });

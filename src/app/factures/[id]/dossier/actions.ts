@@ -13,7 +13,7 @@ const back = (invoiceId: string, key: string, msg: string) => `/factures/${invoi
 
 /** Envoi du dossier au commissaire : clic explicite du dirigeant, case de confirmation cochée. */
 export async function sendDossierAction(invoiceId: string, formData: FormData): Promise<void> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('decider');
   const own = await prisma.invoice.findFirst({ where: { id: invoiceId, organisationId: organisation.id }, select: { id: true } });
   if (!own) redirect('/');
   const bailiffId = String(formData.get('commissaire') ?? '') || undefined;
@@ -35,7 +35,7 @@ export async function sendDossierAction(invoiceId: string, formData: FormData): 
 }
 
 async function ownProcedure(procedureId: string) {
-  const ctx = await requireOrganisation();
+  const ctx = await requireOrganisation('decider');
   const p = await prisma.procedure.findFirst({ where: { id: procedureId, organisationId: ctx.organisation.id }, select: { invoiceId: true } });
   if (!p) redirect('/');
   return { ...ctx, invoiceId: p.invoiceId };

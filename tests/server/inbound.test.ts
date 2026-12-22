@@ -47,7 +47,7 @@ beforeEach(async () => {
   [sent, aiCalls] = [[], 0];
   files = { 'tok-1': await buildInvoicePdf({ text: 'Facture', xml: invoiceXml() }) };
   orgId = (await createOrg({ name: 'Atelier Vert & Fils' })).id;
-  await prisma.user.create({ data: { email: BOSS, organisationId: orgId } });
+  await prisma.user.create({ data: { email: BOSS, organisationId: orgId, memberships: { create: { organisationId: orgId } } } });
   address = (await ensureInboundAddress(orgId))!;
 });
 

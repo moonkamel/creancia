@@ -23,6 +23,7 @@ export async function loginAsNewCompany(
     [orgId, siren, opts.commercant ?? 'OUI', opts.iban ?? null],
   );
   await client.query(`INSERT INTO "User"(id,email,"organisationId") VALUES ($1,$2,$3)`, [userId, `${userId}@exemple.fr`, orgId]);
+  await client.query(`INSERT INTO "Membership"(id,"organisationId","userId",role) VALUES ($1,$2,$3,'DIRIGEANT')`, [`m_${userId}`, orgId, userId]);
   await client.query(`INSERT INTO "Session"("sessionToken","userId",expires) VALUES ($1,$2,now() + interval '1 day')`, [token, userId]);
   await client.end();
   await context.addCookies([{ name: 'authjs.session-token', value: token, url: baseURL }]);

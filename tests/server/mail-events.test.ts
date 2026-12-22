@@ -13,7 +13,7 @@ const AT = new Date('2026-11-16T09:00:00Z');
 
 async function setup(opts: { contested?: boolean } = {}) {
   const org = await createOrg({ commercant: 'OUI' });
-  await prisma.user.create({ data: { email: 'marie@atelier.fr', organisationId: org.id } });
+  await prisma.user.create({ data: { email: 'marie@atelier.fr', organisationId: org.id, memberships: { create: { organisationId: org.id } } } });
   const client = await prisma.client.create({ data: { organisationId: org.id, name: 'Studio Néon', email: 'compta@neon.fr', commercant: 'OUI' } });
   const scenario = await prisma.scenario.create({
     data: { organisationId: org.id, steps: { create: { kind: 'RELANCE', offsetDays: 8, subjectTemplate: 's', bodyTemplate: 'b' } } },

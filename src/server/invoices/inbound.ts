@@ -4,7 +4,7 @@ import { todayParis } from '@/domain/dates';
 import { Prisma, type InboundEmail } from '@/generated/prisma/client';
 import { defaultReader, type ReadFn } from '@/server/ai/invoice-reader';
 import { recordAudit } from '@/server/audit';
-import { BOSS_ORDER } from '@/server/boss';
+import { findBoss } from '@/server/boss';
 import { prisma } from '@/server/db';
 import { appUrl, send, SIGN_OFF } from '@/server/debtor/notify';
 import { getTransport, UncertainSendError, type MailTransport } from '@/server/mail/transport';
@@ -207,7 +207,7 @@ export interface IncomingReport {
 
 /** Écrit au dirigeant. Un échec d'envoi n'interrompt jamais le traitement ; il est rendu à l'appelant. */
 async function tellBoss(orgId: string, transport: MailTransport | undefined, subject: string, lines: string[]): Promise<'ENVOYE' | 'INCERTAIN' | 'ECHEC'> {
-  const boss = await prisma.user.findFirst({ where: { organisationId: orgId }, orderBy: BOSS_ORDER });
+  const boss = await findBoss(orgId);
   if (!boss) return 'ECHEC';
   try {
     await send(transport ?? getTransport(), boss.email, 'Créancia', subject, ['Bonjour,', ...lines, SIGN_OFF]);
@@ -223,8 +223,8 @@ const quoted = (email: InboundEmail) => (email.subject ? `« ${email.subject} »
 
 async function handleEmail(email: InboundEmail, opts: IncomingOptions): Promise<void> {
   const orgId = email.organisationId;
-  const org = await prisma.organisation.findUniqueOrThrow({ where: { id: orgId }, include: { users: { select: { email: true } } } });
-  const own = new Set([...org.users.map((u) => u.email), org.replyToEmail ?? ''].filter(Boolean).map((a) => a.toLowerCase()));
+  const org = await prisma.organisation.findUniqueOrThrow({ where: { id: orgId }, include: { members: { select: { user: { select: { email: true } } } } } });
+  const own = new Set([...org.members.map((m) => m.user.email), org.replyToEmail ?? ''].filter(Boolean).map((a) => a.toLowerCase()));
   const senderKnown = own.has(email.sender);
   const domain = inboundDomain();
   const direct = (email.recipients as { to: string[] }).to.filter((a) => !own.has(a) && a !== email.sender && !(domain && a.endsWith(`@${domain}`)));

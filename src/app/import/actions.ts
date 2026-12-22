@@ -14,7 +14,7 @@ export interface Preview {
 }
 
 export async function previewCsv(text: string): Promise<Preview | { error: string }> {
-  await requireOrganisation();
+  await requireOrganisation('suivre');
   if (text.length > MAX_CSV_BYTES) return { error: 'Fichier trop volumineux (5 Mo au maximum).' };
   const csv = parseCsv(text);
   if (csv.headers.length === 0) return { error: 'Ce fichier est vide.' };
@@ -26,7 +26,7 @@ export async function runImport(
   mapping: Record<CsvField, number | undefined>,
   lowerPaid = false,
 ): Promise<(ImportCounts & { errors: string[] }) | { error: string }> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('suivre');
   if (text.length > MAX_CSV_BYTES) return { error: 'Fichier trop volumineux (5 Mo au maximum).' };
   const rows = mapRows(parseCsv(text), mapping, organisation.paymentTermsDays);
   let counts;

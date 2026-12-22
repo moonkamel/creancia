@@ -1,4 +1,4 @@
-import { BOSS_ORDER } from '@/server/boss';
+import { BOSS_MEMBERS } from '@/server/boss';
 import { computeLateCharges, type LateCharges } from '@/domain/penalties';
 import { reminderBlock, type BlockReason } from '@/domain/reminder-rules';
 import type { StepKind } from '@/domain/scenario';
@@ -13,7 +13,8 @@ const include = {
   paymentPlans: { where: { status: { in: ['ACCEPTE', 'EN_ATTENTE'] } }, orderBy: { proposedAt: 'desc' }, take: 1 },
   procedures: { where: { status: { notIn: ['REGLEE', 'ABANDONNEE'] } }, take: 1 },
   sepaHolds: true,
-  organisation: { include: { scenario: { include: { steps: true } }, users: { orderBy: BOSS_ORDER } } },
+  bankTransactions: { where: { status: 'A_CONFIRMER' }, select: { id: true } },
+  organisation: { include: { scenario: { include: { steps: true } }, members: BOSS_MEMBERS } },
 } satisfies Prisma.InvoiceInclude;
 
 export function loadInvoiceState(invoiceId: string) {
@@ -51,6 +52,7 @@ export function blockFor(s: InvoiceState): BlockReason | null {
     plan: s.paymentPlans[0] ? (s.paymentPlans[0].status as 'ACCEPTE' | 'EN_ATTENTE') : null,
     openProcedure: s.procedures.length > 0,
     pendingDebit: s.sepaHolds.length > 0,
+    pendingTransfer: s.bankTransactions.length > 0,
   });
 }
 
@@ -73,5 +75,5 @@ export function chargesFor(s: InvoiceState, kind: StepKind, today: ISODate, rate
   });
 }
 
-/** Le dirigeant : premier utilisateur inscrit dans l'entreprise. */
-export const bossEmail = (s: InvoiceState) => s.organisation.users[0]?.email ?? null;
+/** Adresse du dirigeant. */
+export const bossEmail = (s: InvoiceState) => s.organisation.members[0]?.user.email ?? null;

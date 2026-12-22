@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
+import { can, type Permission } from '@/domain/roles';
 import { prisma } from '@/server/db';
 
 /** Session du visiteur, lue une seule fois par page. */
@@ -10,14 +11,27 @@ export async function requireUser() {
   const session = await getSession();
   const userId = session?.user?.id;
   if (!userId) redirect('/connexion');
-  const user = await prisma.user.findUnique({ where: { id: userId }, include: { organisation: true } });
+  const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) redirect('/connexion');
   return user;
 }
 
-export async function requireOrganisation() {
+/**
+ * Personne connectée, entreprise affichée et rôle. Le droit vient de l'appartenance (Membership), jamais de
+ * l'entreprise affichée seule. Toute action qui modifie quelque chose passe la permission qu'elle exige.
+ */
+export async function requireOrganisation(permission?: Permission) {
   const user = await requireUser();
-  if (!user.organisation) redirect('/demarrage');
-  const { organisation, ...rest } = user;
-  return { user: rest, organisation };
+  const memberships = await prisma.membership.findMany({
+    where: { userId: user.id }, orderBy: { createdAt: 'asc' }, include: { organisation: true },
+  });
+  const current = memberships.find((m) => m.organisationId === user.organisationId) ?? memberships[0];
+  if (!current) redirect('/demarrage');
+  if (permission && !can(current.role, permission)) redirect('/?acces=refuse');
+  return {
+    user,
+    organisation: current.organisation,
+    role: current.role,
+    companies: memberships.map((m) => ({ id: m.organisationId, name: m.organisation.name, role: m.role })),
+  };
 }

@@ -32,7 +32,7 @@ export function TopNav({ signedIn }: { signedIn: boolean }) {
       </header>
     );
   }
-  if (/^\/(d|v|k|connexion|demarrage)(\/|$)/.test(pathname)) {
+  if (/^\/(d|v|k|connexion|demarrage|invitation)(\/|$)/.test(pathname)) {
     return (
       <header className="brandbar">
         <Mark /> <strong>Créancia</strong>

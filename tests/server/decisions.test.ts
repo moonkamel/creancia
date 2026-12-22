@@ -16,7 +16,7 @@ const tick = (today: string) => runReminderTick({ today, now: new Date(`${today}
 async function setup(amountTtc = 480000) {
   const org = await createOrg();
   await prisma.organisation.update({ where: { id: org.id }, data: { iban: 'FR7630006000011234567890189' } });
-  await prisma.user.create({ data: { email: 'marie@atelier.fr', organisationId: org.id } });
+  await prisma.user.create({ data: { email: 'marie@atelier.fr', organisationId: org.id, memberships: { create: { organisationId: org.id } } } });
   await ensureScenario(org.id);
   await setActivation(org.id, true);
   const client = await prisma.client.create({ data: { organisationId: org.id, name: 'Dupont BTP', commercant: 'OUI', email: 'compta@dupont.fr' } });

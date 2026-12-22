@@ -14,7 +14,7 @@ import { requireOrganisation } from '@/server/session';
 export type SettingsState = { error: string | null; field?: string; ok?: boolean };
 
 export async function saveSettingsAction(_: SettingsState, formData: FormData): Promise<SettingsState> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('decider');
   const get = (k: string) => String(formData.get(k) ?? '');
   let threshold: number;
   try {
@@ -43,7 +43,7 @@ export async function saveSettingsAction(_: SettingsState, formData: FormData): 
 
 /** Ouvre (ou reprend) la connexion du compte Stripe de l'entreprise. */
 export async function connectStripeAction(): Promise<void> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('decider');
   const gateway = getGateway();
   if (!gateway) redirect('/reglages');
   const url = await connectStripe(organisation.id, user.email, gateway, process.env.AUTH_URL ?? 'http://localhost:3000');
@@ -52,7 +52,7 @@ export async function connectStripeAction(): Promise<void> {
 
 /** Choix du commissaire de justice partenaire de l'entreprise. */
 export async function chooseBailiffAction(formData: FormData): Promise<void> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('decider');
   const bailiffId = String(formData.get('bailiffId') ?? '') || null;
   try {
     await chooseBailiff(organisation.id, bailiffId);
@@ -65,7 +65,7 @@ export async function chooseBailiffAction(formData: FormData): Promise<void> {
 }
 
 export async function renewInboundAddressAction(): Promise<void> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('decider');
   await renewInboundAddress(organisation.id);
   await recordAudit(organisation.id, user.email, 'ADRESSE_RECEPTION_CHANGEE', {});
   revalidatePath('/reglages');

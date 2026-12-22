@@ -9,7 +9,7 @@ import { requireOrganisation } from '@/server/session';
 export type StepsState = { errors: Partial<Record<StepKind, string[]>>; ok?: boolean; error?: string };
 
 export async function saveStepsAction(_: StepsState, formData: FormData): Promise<StepsState> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('decider');
   const steps = STEP_ORDER.map((kind) => ({
     kind,
     offsetDays: Number(String(formData.get(`${kind}.offset`) ?? '').trim()),
@@ -27,7 +27,7 @@ export async function saveStepsAction(_: StepsState, formData: FormData): Promis
 export type ActivationState = { error: string | null };
 
 export async function activationAction(active: boolean, _: ActivationState, formData: FormData): Promise<ActivationState> {
-  const { user, organisation } = await requireOrganisation();
+  const { user, organisation } = await requireOrganisation('decider');
   if (active && formData.get('reviewed') !== 'on') return { error: 'Cochez la case pour confirmer que vous avez relu les modèles.' };
   const r = await setActivation(organisation.id, active);
   if (r.error) return { error: r.error };
