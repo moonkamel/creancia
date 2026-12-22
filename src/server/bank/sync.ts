@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { addDays, daysBetween, todayParis } from '@/domain/dates';
 import { matchCredit } from '@/domain/bank-match';
 import { BLOCK_LABELS } from '@/domain/reminder-rules';
-import type { Cents } from '@/domain/types';
-import { Prisma } from '@/generated/prisma/client';
+import type { Cents, ISODate } from '@/domain/types';
+import { Prisma, type Payment } from '@/generated/prisma/client';
 import { recordAudit } from '@/server/audit';
 import { findBoss } from '@/server/boss';
 import { prisma } from '@/server/db';
@@ -47,7 +48,8 @@ export async function disconnectBank(orgId: string, actor: string, provider: Ban
   if (!link) return;
   await provider.deleteUser(link.providerUserId);
   await prisma.$transaction([
-    prisma.bankTransaction.deleteMany({ where: { organisationId: orgId, status: { not: 'RATTACHE' } } }),
+    // Les virements écartés n'ont plus de libellé : leur empreinte évite de reposer la question à la reconnexion.
+    prisma.bankTransaction.deleteMany({ where: { organisationId: orgId, status: 'A_CONFIRMER' } }),
     prisma.bankLink.delete({ where: { organisationId: orgId } }),
   ]);
   await recordAudit(orgId, actor, 'banque.deconnectee', {});
@@ -73,7 +75,8 @@ async function syncBank(orgId: string, providerUserId: string, provider: BankPro
   const { credits, removed } = await provider.credits(providerUserId, addDays(todayParis(now), -DAYS_READ));
   for (const id of removed) await withdraw(orgId, id);
   const toConfirm: BankCredit[] = [];
-  for (const c of credits) if ((await receiveCredit(orgId, c, transport)) === 'A_CONFIRMER') toConfirm.push(c);
+  const batch = new Set(credits.map((c) => c.id));
+  for (const c of credits) if ((await receiveCredit(orgId, c, transport, batch)) === 'A_CONFIRMER') toConfirm.push(c);
   // Fraîcheur réelle : la date à laquelle la banque a été relue, pas celle de notre appel.
   const syncedAt = state.refreshedAt && new Date(Math.min(state.refreshedAt.getTime(), now.getTime()));
   await prisma.bankLink.updateMany({
@@ -93,9 +96,24 @@ async function syncBank(orgId: string, providerUserId: string, provider: BankPro
 
 export type CreditOutcome = 'DEJA_VU' | 'SANS_RAPPORT' | 'RATTACHE' | 'A_CONFIRMER';
 
-/** Traite un virement reçu, une seule fois. Seuls ceux qui concernent une facture suivie sont enregistrés. */
-export async function receiveCredit(orgId: string, c: BankCredit, transport: MailTransport): Promise<CreditOutcome> {
+/** Ce qui reste d'un libellé écarté : de quoi le reconnaître, sans pouvoir le lire. */
+const fingerprint = (orgId: string, label: string) => `empreinte:${createHash('sha256').update(`${orgId}:${label}`).digest('hex')}`;
+
+/**
+ * Traite un virement reçu, une seule fois. Seuls ceux qui concernent une facture suivie sont enregistrés.
+ * `batch` : identifiants de la lecture en cours.
+ */
+export async function receiveCredit(orgId: string, c: BankCredit, transport: MailTransport, batch: ReadonlySet<string> = new Set([c.id])): Promise<CreditOutcome> {
   if (await prisma.bankTransaction.count({ where: { organisationId: orgId, externalId: c.id } })) return 'DEJA_VU';
+  const twins = await prisma.bankTransaction.findMany({
+    where: { organisationId: orgId, date: c.date, amount: c.amount, label: { in: [c.label, fingerprint(orgId, c.label)] } }, select: { id: true, externalId: true },
+  });
+  const renamed = twins.find((t) => !batch.has(t.externalId));
+  if (renamed) {
+    // Banque reconnectée : le même virement revient sous un nouvel identifiant.
+    await prisma.bankTransaction.update({ where: { id: renamed.id }, data: { externalId: c.id } });
+    return 'DEJA_VU';
+  }
   const invoices = await prisma.invoice.findMany({ where: { organisationId: orgId, issueDate: { lte: c.date } }, include: { payments: true, client: true } });
   const match = matchCredit(
     c,
@@ -113,7 +131,8 @@ export async function receiveCredit(orgId: string, c: BankCredit, transport: Mai
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return 'DEJA_VU';
     throw e;
   }
-  if (match.kind === 'DEMANDER') {
+  // Deux écritures identiques le même jour : deux virements, ou un compte connecté deux fois. On demande.
+  if (match.kind === 'DEMANDER' || twins.length) {
     await recordAudit(orgId, ACTOR, 'banque.a_confirmer', { virement: tx.id, factures: candidates });
     return 'A_CONFIRMER';
   }
@@ -132,32 +151,48 @@ export async function receiveCredit(orgId: string, c: BankCredit, transport: Mai
  */
 async function allocate(orgId: string, txId: string, invoiceId: string, amount: Cents, actor: string, sure: boolean): Promise<'NOTE' | 'DEJA_NOTE' | 'AMBIGU'> {
   return withInvoiceLock(invoiceId, async () => {
-    const tx = await prisma.bankTransaction.findUniqueOrThrow({ where: { id: txId } });
-    const invoice = await prisma.invoice.findFirstOrThrow({ where: { id: invoiceId, organisationId: orgId }, include: { payments: true } });
-    const others = invoice.payments.filter((p) => !p.bankTransactionId && ['MANUEL', 'IMPORT', 'FACTURATION'].includes(p.source));
-    const near = (day: string) => Math.abs(daysBetween(day, tx.date)) <= SAME_PAYMENT_DAYS;
-    const same = others.find((p) => p.amount === amount && (near(p.date) || near(todayParis(p.recordedAt))));
-    const outstanding = invoice.amountTtc - invoice.payments.reduce((n, p) => n + p.amount, 0);
-    const done = [prisma.bankTransaction.update({ where: { id: txId }, data: { candidates: { disconnect: { id: invoiceId } } } })];
-    if (same || outstanding <= 0) {
-      await prisma.$transaction([...(same ? [prisma.payment.update({ where: { id: same.id }, data: { bankTransactionId: txId } })] : []), ...done]);
-      return 'DEJA_NOTE' as const;
-    }
-    // Un autre montant noté depuis le virement peut le contenir : on ne l'ajoute pas sans demander.
-    if (!sure && (amount > outstanding || others.some((p) => todayParis(p.recordedAt) >= tx.date))) return 'AMBIGU' as const;
-    const paid = Math.min(amount, outstanding);
-    await prisma.$transaction([
-      prisma.payment.create({ data: { invoiceId, date: tx.date, amount: paid, source: 'BANQUE', bankTransactionId: txId, externalId: `banque:${txId}:${invoiceId}` } }),
-      cancelPendingMessages(invoiceId, BLOCK_LABELS.PAIEMENT_RECU),
-      ...done,
-    ]);
-    await recordAudit(orgId, actor, 'banque.paiement', { invoiceId, virement: txId, montant: paid });
-    return 'NOTE' as const;
+    let paid = 0;
+    const outcome = await prisma.$transaction(async (db) => {
+      // Le verrou de la facture ne suffit pas : le même virement peut être attribué à deux factures en même temps.
+      await db.$queryRaw`SELECT id FROM "BankTransaction" WHERE id = ${txId} FOR UPDATE`;
+      const tx = await db.bankTransaction.findUniqueOrThrow({ where: { id: txId }, include: { payments: true } });
+      const left = Math.min(amount, tx.amount - tx.payments.reduce((n, p) => n + p.amount, 0));
+      if (left <= 0) return 'DEJA_NOTE' as const;
+      const invoice = await db.invoice.findFirstOrThrow({ where: { id: invoiceId, organisationId: orgId }, include: { payments: true } });
+      const others = invoice.payments.filter(unlinked);
+      const same = others.find((p) => p.amount === left && samePayment(p, tx.date));
+      const outstanding = invoice.amountTtc - invoice.payments.reduce((n, p) => n + p.amount, 0);
+      const answered = () => db.bankTransaction.update({ where: { id: txId }, data: { candidates: { disconnect: { id: invoiceId } } } });
+      if (same || outstanding <= 0) {
+        if (same) await db.payment.update({ where: { id: same.id }, data: { bankTransactionId: txId } });
+        await answered();
+        return 'DEJA_NOTE' as const;
+      }
+      // Un autre montant noté depuis le virement peut le contenir : on ne l'ajoute pas sans demander.
+      if (!sure && (left > outstanding || others.some((p) => notedSince(p, tx.date)))) return 'AMBIGU' as const;
+      paid = Math.min(left, outstanding);
+      await db.payment.create({ data: { invoiceId, date: tx.date, amount: paid, source: 'BANQUE', bankTransactionId: txId, externalId: `banque:${txId}:${invoiceId}` } });
+      await cancelPendingMessages(invoiceId, BLOCK_LABELS.PAIEMENT_RECU, db);
+      await answered();
+      return 'NOTE' as const;
+    });
+    if (outcome === 'NOTE') await recordAudit(orgId, actor, 'banque.paiement', { invoiceId, virement: txId, montant: paid });
+    return outcome;
   });
 }
 
+type Noted = Pick<Payment, 'date' | 'recordedAt' | 'source' | 'bankTransactionId'>;
+/** Paiement appris autrement que par la banque, et pas encore relié à un virement. */
+const unlinked = (p: Noted) => !p.bankTransactionId && ['MANUEL', 'IMPORT', 'FACTURATION'].includes(p.source);
+const notedSince = (p: Noted, day: ISODate) => todayParis(p.recordedAt) >= day;
+/** À montant égal : dates proches, ou noté après le virement avec une date plus ancienne (un import le date de l'échéance). */
+const samePayment = (p: Noted, day: ISODate) => Math.abs(daysBetween(p.date, day)) <= SAME_PAYMENT_DAYS || (p.date <= day && notedSince(p, day));
+
 async function close(txId: string, status: 'RATTACHE' | 'IGNORE', actor: string) {
-  await prisma.bankTransaction.update({ where: { id: txId }, data: { status, candidates: { set: [] }, decidedAt: new Date(), decidedBy: actor } });
+  const tx = await prisma.bankTransaction.findUniqueOrThrow({ where: { id: txId } });
+  // Un virement sans rapport avec une facture ne garde pas son libellé.
+  const label = status === 'IGNORE' ? { label: fingerprint(tx.organisationId, tx.label) } : {};
+  await prisma.bankTransaction.update({ where: { id: txId }, data: { ...label, status, candidates: { set: [] }, decidedAt: new Date(), decidedBy: actor } });
 }
 
 const openTransfer = (orgId: string, txId: string) =>
@@ -200,7 +235,11 @@ export async function listTransfers(orgId: string) {
   return rows.map((t) => ({
     id: t.id, date: t.date, label: t.label, amount: t.amount, left: t.amount - t.payments.reduce((n, p) => n + p.amount, 0),
     candidates: t.candidates
-      .map((i) => ({ id: i.id, number: i.number, clientName: i.client.name, outstanding: i.amountTtc - i.payments.reduce((n, p) => n + p.amount, 0) }))
+      .map((i) => ({
+        id: i.id, number: i.number, clientName: i.client.name, outstanding: i.amountTtc - i.payments.reduce((n, p) => n + p.amount, 0),
+        /** Déjà noté sur cette facture depuis ce virement : c'est peut-être le même argent. */
+        noted: i.payments.filter((p) => unlinked(p) && notedSince(p, t.date)).reduce((n, p) => n + p.amount, 0),
+      }))
       .filter((i) => i.outstanding > 0),
   }));
 }

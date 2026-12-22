@@ -126,6 +126,33 @@ describe('synchronisation', () => {
     expect(await sync()).toMatchObject({ created: 0 });
     expect(await prisma.invoice.findMany({ include: { client: true } })).toMatchObject([{ externalRef: 'pennylane:42', client: { name: 'DUPONT', email: 'bon@dupont.fr' } }]);
   });
+  it('réglée chez Pennylane, virement retiré ici : elle ne redevient pas due', async () => {
+    await sync();
+    const i = await prisma.invoice.findFirstOrThrow();
+    await prisma.payment.create({ data: { invoiceId: i.id, date: '2026-11-10', amount: 120000, source: 'BANQUE' } });
+    items = [invoice({ status: 'paid', paid: true, remaining_amount_with_tax: '0.0' })];
+    await sync();
+    await prisma.payment.deleteMany();
+    await sync();
+    expect(await paidOf()).toEqual([['FACTURATION', 120000]]);
+  });
+  it('facture recréée sous un autre identifiant : l’acompte n’est pas ajouté deux fois', async () => {
+    const partial = { status: 'partially_paid', remaining_amount_with_tax: '700.0' };
+    items = [invoice(partial)];
+    await sync();
+    items = [invoice({ id: 99, ...partial })];
+    await sync();
+    expect(await paidOf()).toEqual([['FACTURATION', 50000]]);
+  });
+  it.each([
+    ['échéance incohérente', { deadline: '2026-08-01' }], ['archivée', { status: 'archived' }],
+  ])('facture suivie, %s : le règlement est tout de même pris', async (_n, odd) => {
+    await sync();
+    items = [invoice({ status: 'paid', paid: true, remaining_amount_with_tax: '0.0', ...odd })];
+    await sync();
+    expect(await paidOf()).toEqual([['FACTURATION', 120000]]);
+    expect(await prisma.invoice.findFirstOrThrow()).toMatchObject({ issueDate: '2026-09-01', dueDate: '2026-10-01' });
+  });
   it('jeton retiré : l’erreur est gardée, la date de lecture ne bouge pas', async () => {
     await sync();
     status = 403;

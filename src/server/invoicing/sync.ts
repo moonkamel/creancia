@@ -98,6 +98,8 @@ async function applyInvoice(orgId: string, x: ExternalInvoice, c: Context): Prom
     (await prisma.invoice.findFirst({ where: { organisationId: orgId, number: x.number, externalRef: null }, include: { client: true } }));
   if (!known && x.remaining <= 0) return null; // déjà réglée : rien à suivre
   const invalid = invoiceDataError({ issueDate: x.issueDate, dueDate: c.dueDate, amountTtc: x.amount });
+  // Une facture suivie prend son règlement même si le reste de la fiche est incohérent.
+  if (known && invalid) return (await updateInvoice(known.id, x, { ...c, dueDate: known.dueDate }, false)) ?? (x.remaining > 0 ? 'skipped' : null);
   if (invalid) return x.remaining > 0 ? 'skipped' : null;
   if (known) {
     if (x.remaining > 0 && !known.client.email) {
@@ -118,7 +120,9 @@ async function applyInvoice(orgId: string, x: ExternalInvoice, c: Context): Prom
   const id = await prisma.$transaction(async (tx) => {
     const { id } = await upsertInvoiceTx(tx, orgId, { number: x.number, clientName: customer.name, issueDate: x.issueDate, dueDate: c.dueDate, amountTtc: x.amount });
     await tx.invoice.update({ where: { id }, data: { externalRef: x.ref, externalPaid: paid } });
-    if (paid > 0) await tx.payment.create({ data: { invoiceId: id, ...paymentOf(x, paid, c) } });
+    // Facture recréée sous un autre identifiant, ou lue deux fois en même temps : seul ce qui manque est ajouté.
+    const recorded = (await tx.payment.aggregate({ where: { invoiceId: id }, _sum: { amount: true } }))._sum.amount ?? 0;
+    if (paid > recorded) await tx.payment.create({ data: { invoiceId: id, ...paymentOf(x, paid - recorded, c) } });
     return id;
   });
   await recordAudit(orgId, ACTOR, 'facturation.facture_importee', { invoiceId: id, numero: x.number });
@@ -142,11 +146,13 @@ async function completeClient(clientId: string, x: ExternalCustomer): Promise<vo
  * Reporte ce qui a changé depuis la dernière lecture. Un même règlement peut arriver aussi par la banque, par Stripe
  * ou être noté à la main : le total payé devient le plus grand des deux totaux, jamais leur somme.
  */
-async function updateInvoice(invoiceId: string, x: ExternalInvoice, c: Context): Promise<keyof SyncResult | null> {
-  const before = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+async function updateInvoice(invoiceId: string, x: ExternalInvoice, c: Context, datesValid = true): Promise<keyof SyncResult | null> {
+  const before = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { payments: true } });
   const externalPaid = x.amount - x.remaining;
-  const facts = { externalRef: x.ref, issueDate: x.issueDate, amountTtc: x.amount, externalPaid, ...(x.dueDate ? { dueDate: x.dueDate } : {}) };
-  if (Object.entries(facts).every(([k, v]) => before[k as keyof typeof facts] === v)) return null;
+  const facts = { externalRef: x.ref, amountTtc: x.amount, externalPaid, ...(datesValid ? { issueDate: x.issueDate, ...(x.dueDate ? { dueDate: x.dueDate } : {}) } : {}) };
+  // Un virement retiré ici ne rend pas due une facture que le logiciel dit réglée : on regarde aussi le total noté.
+  const covered = before.payments.reduce((n, p) => n + p.amount, 0) >= externalPaid;
+  if (covered && Object.entries(facts).every(([k, v]) => before[k as keyof typeof facts] === v)) return null;
   return withInvoiceLock(invoiceId, async () => {
     const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { payments: true } });
     const recorded = invoice.payments.reduce((n, p) => n + p.amount, 0);

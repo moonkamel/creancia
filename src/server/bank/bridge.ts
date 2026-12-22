@@ -47,7 +47,8 @@ export function bridge(clientId: string, clientSecret: string, fetchImpl: typeof
     for (let n = 0; path && n < MAX_PAGES; n++) {
       const page: z.infer<typeof List> = List.parse(await call('GET', path, { token }));
       out.push(...page.resources);
-      const next: string | null = page.pagination?.next_uri ?? null;
+      const uri = page.pagination?.next_uri;
+      const next: string | null = uri && uri !== 'null' ? uri : null; // la documentation montre aussi « null » entre guillemets
       // Le jeton n'est jamais envoyé ailleurs que chez Bridge.
       if (next && !next.startsWith('/v3/aggregation/')) throw new Error('Bridge : page suivante inattendue');
       path = next;

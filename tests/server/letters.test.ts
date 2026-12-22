@@ -26,7 +26,10 @@ const make = (): LetterProvider => ({
 let orgId: string;
 let invoiceId: string;
 let clientId: string;
-const send = (acceptedPrice = 700) => sendLetter(orgId, invoiceId, { acceptedPrice, actor: 'marie', now, make });
+const send = async (o: Partial<{ price: number; test: boolean; digest: string }> = {}) => {
+  const d = await draftLetter(orgId, invoiceId, now);
+  return sendLetter(orgId, invoiceId, { shown: { price: 700, test, digest: d.ok ? d.digest : '', ...o }, actor: 'marie', now, make });
+};
 const letter = () => prisma.letter.findFirstOrThrow({ orderBy: { createdAt: 'desc' } });
 
 beforeEach(async () => {
@@ -79,6 +82,10 @@ describe('mise en demeure à poster', () => {
     ['IBAN', () => prisma.organisation.updateMany({ data: { iban: null } }), 'IBAN'],
     ['litige', () => prisma.invoice.updateMany({ data: { contested: true } }), null],
     ['pas en retard', () => prisma.invoice.updateMany({ data: { dueDate: '2026-12-01' } }), null],
+    ['litige après un acompte', async () => { await part(); await prisma.invoice.updateMany({ data: { contested: true } }); }, null],
+    ['échéancier respecté', async () => { await part(); await plan('ACCEPTE'); }, null],
+    ['échéancier proposé', async () => { await part(); await plan('EN_ATTENTE'); }, null],
+    ['procédure collective après un acompte', async () => { await part(); await prisma.client.updateMany({ data: { collectiveProcedurePublishedAt: '2026-11-01' } }); }, null],
   ])('impossible : %s', async (_n, change, fix) => {
     await change();
     expect(await draftLetter(orgId, invoiceId, now)).toMatchObject({ ok: false, fix });
@@ -87,16 +94,39 @@ describe('mise en demeure à poster', () => {
   });
 });
 
+const part = () => prisma.payment.create({ data: { invoiceId, date: '2026-10-20', amount: 10000, source: 'MANUEL' } });
+const plan = (status: 'ACCEPTE' | 'EN_ATTENTE') => prisma.paymentPlan.create({ data: { organisationId: orgId, invoiceId, status, total: 470000, paidAtStart: 0, installments: { create: [{ rank: 1, dueDate: '2026-12-20', amount: 470000 }] } } });
+
 describe('envoi', () => {
+  it('page ouverte avec une clé d’essai : la clé réelle ne poste rien', async () => {
+    expect(await send({ test: true })).toMatch(/clé/);
+    expect(posted).toEqual([]);
+  });
+  it('lettre changée depuis l’affichage : rien ne part', async () => {
+    const d = await draftLetter(orgId, invoiceId, now);
+    if (!d.ok) throw new Error(d.reason);
+    await part();
+    expect(await send({ digest: d.digest })).toMatch(/a changé/);
+    expect(posted).toEqual([]);
+  });
+  it('refus au second essai : l’issue du premier reste inconnue, le dirigeant est prévenu', async () => {
+    failure = new Error('délai');
+    await send();
+    failure = new LetterRefusedError('Crédit épuisé');
+    await followLetters(at(1), transport, make);
+    expect((await letter()).error).toMatch(/Vérifiez votre compte MySendingBox avant de recommencer/);
+    expect(mails.map((m) => m.text).join()).toMatch(/Vérifiez votre compte MySendingBox/);
+  });
   it('une seule lettre par facture, clé jamais en clair', async () => {
     expect((await prisma.organisation.findFirstOrThrow()).letterKeyEnc).not.toContain('live_');
+    await draftLetter(orgId, invoiceId, now);
     expect((await Promise.all([send(), send()])).filter((r) => r === null)).toHaveLength(1);
     expect(posted).toHaveLength(1);
     expect(await letter()).toMatchObject({ status: 'TRANSMIS', providerId: 'l1', trackingNumber: '1A1' });
   });
   it('prix plus élevé que celui accepté : rien ne part', async () => {
     price = 900;
-    expect(await send(700)).toMatch(/prix/);
+    expect(await send({ price: 700 })).toMatch(/prix/);
     expect(await prisma.letter.count()).toBe(0);
   });
   it('refus certain : échec, on peut recommencer', async () => {

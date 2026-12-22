@@ -28,6 +28,9 @@ ADD COLUMN     "externalRef" TEXT;
 ALTER TABLE "Payment" ADD COLUMN     "bankTransactionId" TEXT,
 ADD COLUMN     "recordedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
+-- Les paiements déjà notés ne datent pas d'aujourd'hui : sinon un vrai virement du même montant passerait pour l'un d'eux.
+UPDATE "Payment" SET "recordedAt" = "date"::timestamp;
+
 -- CreateTable
 CREATE TABLE "Membership" (
     "id" TEXT NOT NULL,

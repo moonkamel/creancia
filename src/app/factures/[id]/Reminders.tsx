@@ -12,6 +12,9 @@ import { ClientEmailForm } from './Forms';
 
 const CHIP: Partial<Record<string, string>> = { ENVOYE: ' stage-SOLDEE', A_VALIDER: ' stage-PRETE', REPORTE: ' stage-EN_RETARD', ECHEC: ' stage-LITIGE' };
 
+/** Le lien personnel du client permet d'agir à sa place : masqué pour qui consulte seulement. */
+const hideClientLink = (text: string) => text.replace(/\/d\/[\w.-]+/g, '/d/…');
+
 type Status = Awaited<ReturnType<typeof getReminderStatus>>;
 
 export function Reminders({ status, invoiceId, clientId, paused, open, follow, decide, sms }: { follow: boolean; decide: boolean; sms: SmsMessage[]; status: Status; invoiceId: string; clientId: string; paused: boolean; open: boolean }) {
@@ -39,7 +42,7 @@ export function Reminders({ status, invoiceId, clientId, paused, open, follow, d
               {m.error && <span className="error">{m.error}</span>}
               <details>
                 <summary>{m.subject}</summary>
-                <pre className="message-text">{m.text || m.body}</pre>
+                <pre className="message-text">{follow ? m.text || m.body : hideClientLink(m.text || m.body)}</pre>
               </details>
               {follow && (m.status === 'A_VALIDER' || m.status === 'REPORTE') && (
                 <div className="row">

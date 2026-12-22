@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState } from 'react';
+import { Company } from '@/components/Company';
+import { useKeptForm } from '@/components/useKeptForm';
 import { Section } from '@/components/Section';
 import { saveSettingsAction, type SettingsState } from './actions';
 
@@ -16,11 +17,12 @@ export interface SettingsValues {
 
 const initial: SettingsState = { error: null };
 
-export function SettingsForm({ values }: { values: SettingsValues }) {
-  const [state, action, pending] = useActionState(saveSettingsAction, initial);
+export function SettingsForm({ orgId, values }: { orgId: string; values: SettingsValues }) {
+  const [state, form, pending] = useKeptForm(saveSettingsAction, initial);
   const err = (field: string) => (state.field === field && state.error ? <p role="alert" className="error">{state.error}</p> : null);
   return (
-    <form action={action} className="page">
+    <form {...form} className="page">
+      <Company id={orgId} />
       <Section title="Recevoir vos paiements">
         <div className="field">
           <label htmlFor="iban">IBAN (indiqué dans les relances pour le virement)</label>

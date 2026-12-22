@@ -33,12 +33,15 @@ export async function currentRole(): Promise<MemberRole | null> {
 /**
  * Personne connectée, entreprise affichée et rôle. Le droit vient de l'appartenance (Membership), jamais de
  * l'entreprise affichée seule. Toute action qui modifie quelque chose passe la permission qu'elle exige.
+ * `shown` : entreprise affichée quand le formulaire a été ouvert (composant Company), pour les actions qui visent
+ * l'entreprise entière ; si elle a changé dans un autre onglet, rien n'est fait.
  */
-export async function requireOrganisation(permission?: Permission) {
+export async function requireOrganisation(permission?: Permission, shown?: FormDataEntryValue | null) {
   const user = await requireUser();
   const { memberships, current } = await membershipsOf(user);
   if (!current) redirect('/demarrage');
   if (permission && !can(current.role, permission)) redirect('/?acces=refuse');
+  if (shown !== undefined && shown !== current.organisationId) redirect('/?acces=entreprise');
   return {
     user,
     organisation: current.organisation,

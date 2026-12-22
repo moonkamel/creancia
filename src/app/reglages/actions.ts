@@ -21,7 +21,7 @@ import { requireOrganisation, requireUser } from '@/server/session';
 export type SettingsState = { error: string | null; field?: string; ok?: boolean };
 
 export async function saveSettingsAction(_: SettingsState, formData: FormData): Promise<SettingsState> {
-  const { user, organisation } = await requireOrganisation('decider');
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   const get = (k: string) => String(formData.get(k) ?? '');
   let threshold: number;
   try {
@@ -49,8 +49,8 @@ export async function saveSettingsAction(_: SettingsState, formData: FormData): 
 }
 
 /** Ouvre (ou reprend) la connexion du compte Stripe de l'entreprise. */
-export async function connectStripeAction(): Promise<void> {
-  const { user, organisation } = await requireOrganisation('decider');
+export async function connectStripeAction(formData: FormData): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   const gateway = getGateway();
   if (!gateway) redirect('/reglages');
   const url = await connectStripe(organisation.id, user.email, gateway, process.env.AUTH_URL ?? 'http://localhost:3000');
@@ -59,7 +59,7 @@ export async function connectStripeAction(): Promise<void> {
 
 /** Choix du commissaire de justice partenaire de l'entreprise. */
 export async function chooseBailiffAction(formData: FormData): Promise<void> {
-  const { user, organisation } = await requireOrganisation('decider');
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   const bailiffId = String(formData.get('bailiffId') ?? '') || null;
   try {
     await chooseBailiff(organisation.id, bailiffId);
@@ -71,8 +71,8 @@ export async function chooseBailiffAction(formData: FormData): Promise<void> {
   redirect('/reglages?commissaire=ok');
 }
 
-export async function renewInboundAddressAction(): Promise<void> {
-  const { user, organisation } = await requireOrganisation('decider');
+export async function renewInboundAddressAction(formData: FormData): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   await renewInboundAddress(organisation.id);
   await recordAudit(organisation.id, user.email, 'ADRESSE_RECEPTION_CHANGEE', {});
   revalidatePath('/reglages');
@@ -92,23 +92,23 @@ async function readInvoicing(orgId: string): Promise<FormState> {
 }
 
 export async function connectInvoicingAction(_: FormState, formData: FormData): Promise<FormState> {
-  const { user, organisation } = await requireOrganisation('decider');
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   const error = await connectInvoicing(organisation.id, String(formData.get('token') ?? '').trim(), user.email);
   return error ? { error } : readInvoicing(organisation.id);
 }
 
-export async function syncInvoicingAction(): Promise<FormState> {
-  return readInvoicing((await requireOrganisation('decider')).organisation.id);
+export async function syncInvoicingAction(_: FormState, formData: FormData): Promise<FormState> {
+  return readInvoicing((await requireOrganisation('decider', formData.get('entreprise'))).organisation.id);
 }
 
-export async function disconnectInvoicingAction(): Promise<void> {
-  const { user, organisation } = await requireOrganisation('decider');
+export async function disconnectInvoicingAction(formData: FormData): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   await disconnectInvoicing(organisation.id, user.email);
   revalidatePath('/reglages');
 }
 
-export async function connectBankAction(): Promise<void> {
-  const { user, organisation } = await requireOrganisation('decider');
+export async function connectBankAction(formData: FormData): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   const provider = getBankProvider();
   if (!provider) redirect('/reglages');
   let url: string;
@@ -121,8 +121,8 @@ export async function connectBankAction(): Promise<void> {
   redirect(url);
 }
 
-export async function disconnectBankAction(): Promise<void> {
-  const { user, organisation } = await requireOrganisation('decider');
+export async function disconnectBankAction(formData: FormData): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   const provider = getBankProvider();
   if (!provider) redirect('/reglages');
   try {
@@ -134,28 +134,28 @@ export async function disconnectBankAction(): Promise<void> {
   redirect('/reglages?banque=deconnectee#banque');
 }
 
-export async function setSmsAction(enabled: boolean): Promise<void> {
-  const { user, organisation } = await requireOrganisation('decider');
+export async function setSmsAction(enabled: boolean, formData: FormData): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   await prisma.organisation.update({ where: { id: organisation.id }, data: { smsEnabled: enabled } });
   await recordAudit(organisation.id, user.email, enabled ? 'sms.active' : 'sms.desactive', {});
   revalidatePath('/reglages');
 }
 
 export async function connectLettersAction(_: FormState, formData: FormData): Promise<FormState> {
-  const { user, organisation } = await requireOrganisation('decider');
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   const error = await connectLetters(organisation.id, String(formData.get('token') ?? '').trim(), user.email);
   revalidatePath('/reglages');
   return error ? { error } : { error: null, ok: 'Clé enregistrée.' };
 }
 
-export async function disconnectLettersAction(): Promise<void> {
-  const { user, organisation } = await requireOrganisation('decider');
+export async function disconnectLettersAction(formData: FormData): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   await disconnectLetters(organisation.id, user.email);
   revalidatePath('/reglages');
 }
 
 export async function inviteAction(_: FormState, formData: FormData): Promise<FormState> {
-  const { user, organisation } = await requireOrganisation('decider');
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   const email = String(formData.get('email') ?? '').trim();
   const error = await inviteMember(organisation.id, { email, role: String(formData.get('role') ?? '') as MemberRole }, user.email);
   revalidatePath('/reglages');
@@ -168,8 +168,8 @@ export async function revokeInvitationAction(id: string): Promise<void> {
   revalidatePath('/reglages');
 }
 
-export async function removeMemberAction(userId: string): Promise<void> {
-  const { user, organisation } = await requireOrganisation('decider');
+export async function removeMemberAction(userId: string, formData: FormData): Promise<void> {
+  const { user, organisation } = await requireOrganisation('decider', formData.get('entreprise'));
   await removeMember(organisation.id, userId, user.email);
   revalidatePath('/reglages');
 }

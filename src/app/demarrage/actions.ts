@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { prisma } from '@/server/db';
 import { recordAudit } from '@/server/audit';
+import { canCreateCompany } from '@/server/members';
 import { requireUser } from '@/server/session';
 import { isValidSiren, lookupSiren, type CompanyInfo } from '@/server/sirene';
 
@@ -32,7 +33,7 @@ const OrganisationForm = z.object({
 
 export async function createOrganisation(_: string | null, formData: FormData): Promise<string | null> {
   const user = await requireUser();
-  if (await prisma.membership.count({ where: { userId: user.id } })) redirect('/');
+  if (!(await canCreateCompany(user.id))) redirect('/');
   const parsed = OrganisationForm.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return parsed.error.issues[0]?.message ?? 'Formulaire incomplet.';
   if (!isValidSiren(parsed.data.siren)) return 'Ce numéro SIREN ne semble pas valide.';

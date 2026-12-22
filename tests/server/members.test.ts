@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/server/db';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
-import { acceptInvitation, findInvitation, inviteMember, revokeInvitation, removeMember, switchCompany } from '@/server/members';
+import { acceptInvitation, findInvitation, inviteMember, revokeInvitation, removeMember, switchCompany, canCreateCompany } from '@/server/members';
 import { findBoss } from '@/server/boss';
 import { createOrg, resetDb } from '../helpers/db';
 
@@ -80,6 +80,18 @@ describe('accès', () => {
     await expect(requireOrganisation('suivre')).rejects.toThrow('REDIRECT /?acces=refuse');
     session.userId = boss.id;
     expect((await requireOrganisation('decider')).role).toBe('DIRIGEANT');
+  });
+  it('page restée ouverte sur une autre entreprise : rien n’est modifié', async () => {
+    session.userId = boss.id;
+    expect((await requireOrganisation('decider', orgId)).organisation.id).toBe(orgId);
+    await expect(requireOrganisation('decider', 'autre')).rejects.toThrow('REDIRECT /?acces=entreprise');
+    await expect(requireOrganisation('decider', null)).rejects.toThrow('REDIRECT /?acces=entreprise');
+  });
+  it('une personne invitée peut créer sa propre entreprise, un dirigeant n’en crée pas une seconde', async () => {
+    const guest = await user('compta@cabinet.fr', orgId);
+    await prisma.membership.create({ data: { organisationId: orgId, userId: guest.id, role: 'COMPTABLE' } });
+    expect(await canCreateCompany(guest.id)).toBe(true);
+    expect(await canCreateCompany(boss.id)).toBe(false);
   });
   it('une entreprise affichée sans droit n’ouvre rien', async () => {
     session.userId = (await user('intrus@exemple.fr', orgId)).id;

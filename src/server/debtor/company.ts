@@ -76,7 +76,7 @@ export async function resolveDispute(orgId: string, disputeId: string, actor: st
 }
 
 /** Clôt les échéanciers soldés et rompt ceux dont une mensualité est impayée. Renvoie le nombre de ruptures. */
-export async function checkPlans(today: ISODate, transport: MailTransport = getTransport()): Promise<number> {
+export async function checkPlans(today: ISODate, transport: MailTransport = getTransport(), stale: ReadonlyMap<string, unknown> = new Map()): Promise<number> {
   const plans = await prisma.paymentPlan.findMany({ where: { status: 'ACCEPTE' }, include: { installments: true } });
   let broken = 0;
   for (const plan of plans) {
@@ -89,6 +89,8 @@ export async function checkPlans(today: ISODate, transport: MailTransport = getT
     if (progress === 'ROMPU' && s.contested) continue;
     // Prélèvement en cours : la mensualité est peut-être déjà payée, on attend la réponse de la banque.
     if (progress === 'ROMPU' && s.sepaHolds.length > 0) continue;
+    // Virement à confirmer, ou paiements pas relus récemment : la mensualité est peut-être arrivée.
+    if (progress === 'ROMPU' && (s.bankTransactions.length > 0 || stale.has(plan.organisationId))) continue;
     const { count } = await prisma.paymentPlan.updateMany({ where: { id: plan.id, status: 'ACCEPTE' }, data: { status: progress } });
     if (count === 0) continue;
     if (progress === 'TERMINE') {

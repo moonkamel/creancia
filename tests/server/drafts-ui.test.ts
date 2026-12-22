@@ -20,6 +20,7 @@ vi.mock('next/navigation', () => ({ redirect: (to: string) => { throw new Error(
 
 const { GET } = await import('@/app/factures/a-verifier/[id]/fichier/route');
 const { confirmDraftAction, uploadInvoiceAction } = await import('@/app/factures/a-verifier/actions');
+const { runImport } = await import('@/app/import/actions');
 const { VerifyForm } = await import('@/app/factures/a-verifier/[id]/VerifyForm');
 
 const get = (id: string) => GET(new Request('http://localhost/'), { params: Promise.resolve({ id }) });
@@ -57,7 +58,7 @@ describe('fichier d’une facture à vérifier', () => {
 });
 
 describe('actions', () => {
-  const form = (file: File) => { const f = new FormData(); f.set('fichier', file); return f; };
+  const form = (file: File) => { const f = new FormData(); f.set('fichier', file); f.set('entreprise', session.orgId); return f; };
   it('dépôt : lu dans la foulée ; second dépôt reconnu ; mauvais fichier expliqué', async () => {
     const bytes = (await buildInvoicePdf({ text: 'Facture', xml: invoiceXml() })) as Uint8Array<ArrayBuffer>;
     const file = () => new File([bytes], 'f.pdf', { type: 'application/pdf' });
@@ -65,6 +66,13 @@ describe('actions', () => {
     expect((await prisma.invoiceDraft.findFirstOrThrow()).status).toBe('A_VERIFIER');
     expect(await uploadInvoiceAction(form(file()))).toMatchObject({ outcome: 'DEJA_RECUE' });
     expect(await uploadInvoiceAction(form(new File(['x'], 'f.docx', { type: 'application/msword' })))).toEqual({ error: expect.stringContaining('PDF, PNG ou JPEG') });
+  });
+  it('dépôt ou tableau depuis une page ouverte sur une autre entreprise : refusé', async () => {
+    const f = form(new File(['x'], 'f.pdf', { type: 'application/pdf' }));
+    f.set('entreprise', 'autre');
+    expect(await uploadInvoiceAction(f)).toEqual({ error: expect.stringMatching(/entreprise/) });
+    expect(await runImport('autre', 'a;b', {} as never)).toEqual({ error: expect.stringMatching(/entreprise/) });
+    expect(await prisma.invoiceDraft.count()).toBe(0);
   });
   it('confirmation : facture suivante s’il en reste, sinon la fiche créée', async () => {
     const [a, b] = [await draft(), await draft(invoiceXml({ number: 'F-5002' }))];

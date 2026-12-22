@@ -9,8 +9,12 @@ describe('rapprochement d’un virement', () => {
   it.each(['VIR SEPA DUPONT BTP F-2026-001', 'VIR DUPONT /RFB/F2026001', 'VIR INST DUPONT FACTURE F 2026 001 MERCI', 'vir dupont f-2026/001'])('numéro reconnu : %s', (label) => {
     expect(matchCredit(credit(label), [inv(), b])).toEqual({ kind: 'AUTO', allocations: [{ invoiceId: 'a', amount: 120000 }] });
   });
-  it('paiement partiel avec le numéro', () => {
-    expect(matchCredit(credit('VIR F-2026-001', 50000), [inv()])).toEqual({ kind: 'AUTO', allocations: [{ invoiceId: 'a', amount: 50000 }] });
+  it('paiement partiel : automatique seulement si le client est nommé aussi', () => {
+    expect(matchCredit(credit('VIR DUPONT BTP F-2026-001', 50000), [inv()])).toEqual({ kind: 'AUTO', allocations: [{ invoiceId: 'a', amount: 50000 }] });
+    expect(matchCredit(credit('VIR F-2026-001', 50000), [inv()])).toEqual({ kind: 'DEMANDER', candidates: ['a'] });
+  });
+  it('une date du libellé n’est pas prise pour un paiement partiel', () => {
+    expect(matchCredit(credit('REMISE CB 2026-12-15 CONTRAT 778', 8550, '2026-12-16'), [inv({ number: '2026-12' })])).toEqual({ kind: 'DEMANDER', candidates: ['a'] });
   });
   it('un numéro voisin n’est pas pris pour un autre', () => {
     expect(matchCredit(credit('VIR F-2026-0012', 777), [inv()])).toBeNull();

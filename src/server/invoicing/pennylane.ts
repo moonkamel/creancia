@@ -51,7 +51,7 @@ export function parseInvoice(raw: unknown): ExternalInvoice | null {
   const i = r.data;
   const status = i.status ?? '';
   const number = i.invoice_number?.trim();
-  if (i.draft || !DUE.has(status) || !number || (i.currency ?? 'EUR') !== 'EUR' || !i.date || !isValidISODate(i.date)) return null;
+  if (i.draft || !(DUE.has(status) || (status === 'archived' && i.paid)) || !number || (i.currency ?? 'EUR') !== 'EUR' || !i.date || !isValidISODate(i.date)) return null;
   const amount = cents(i.amount);
   if (amount === null || amount <= 0) return null;
   const remaining = i.paid || status === 'paid' || status === 'cancelled' ? 0 : i.remaining_amount_with_tax == null ? null : cents(i.remaining_amount_with_tax);

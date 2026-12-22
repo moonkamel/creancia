@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useActionState } from 'react';
+import { Company } from '@/components/Company';
+import { useKeptForm } from '@/components/useKeptForm';
 import { STEP_LABELS, type StepKind } from '@/domain/scenario';
 import { activationAction, saveStepsAction, type ActivationState, type StepsState } from './actions';
 
@@ -17,15 +19,16 @@ export interface StepView {
 const whenOf = (days: number) =>
   days === 0 ? "le jour de l'échéance" : `${Math.abs(days)} jour${Math.abs(days) > 1 ? 's' : ''} ${days < 0 ? 'avant' : 'après'} l'échéance`;
 
-export function StepsForm({ steps }: { steps: StepView[] }) {
-  const [state, action, pending] = useActionState(saveStepsAction, { errors: {} } as StepsState);
+export function StepsForm({ orgId, steps }: { orgId: string; steps: StepView[] }) {
+  const [state, form, pending] = useKeptForm(saveStepsAction, { errors: {} } as StepsState);
   return (
     <form
-      action={action}
+      {...form}
       className="stack"
       // Un champ invalide dans un bloc replié bloquerait l'envoi sans rien montrer : on ouvre le bloc.
       onInvalidCapture={(e) => (e.target as HTMLElement).closest('details')?.setAttribute('open', '')}
     >
+      <Company id={orgId} />
       {steps.map((s) => {
         const errors = state.errors[s.kind] ?? [];
         return (
@@ -70,10 +73,11 @@ export function StepsForm({ steps }: { steps: StepView[] }) {
   );
 }
 
-export function ActivationForm({ active, since, hasIban }: { active: boolean; since: string | null; hasIban: boolean }) {
+export function ActivationForm({ orgId, decide, active, since, hasIban }: { orgId: string; decide: boolean; active: boolean; since: string | null; hasIban: boolean }) {
   const [state, action, pending] = useActionState(activationAction.bind(null, !active), { error: null } as ActivationState);
   return (
     <form action={action} className={active ? 'card stack' : 'card stack todo'} data-testid="activation">
+      <Company id={orgId} />
       {active ? (
         <>
           <p><strong>Relances actives</strong>{since ? ` depuis le ${since}` : ''}.</p>
@@ -81,8 +85,8 @@ export function ActivationForm({ active, since, hasIban }: { active: boolean; si
         </>
       ) : (
         <>
-          <p>Les relances automatiques ne sont pas activées : aucun message ne part tant que vous ne les activez pas.</p>
-          {!hasIban && <p className="callout">Ajoutez d&apos;abord votre IBAN dans les <Link href="/reglages">réglages</Link> : il est indiqué dans chaque relance.</p>}
+          <p>Les relances automatiques ne sont pas activées : aucun message ne part{decide ? ' tant que vous ne les activez pas' : ''}.</p>
+          {decide && !hasIban && <p className="callout">Ajoutez d&apos;abord votre IBAN dans les <Link href="/reglages">réglages</Link> : il est indiqué dans chaque relance.</p>}
           <label className="check"><input type="checkbox" name="reviewed" /> <span>J&apos;ai relu ces modèles</span></label>
           <button type="submit" disabled={pending} aria-busy={pending}>Activer les relances automatiques</button>
         </>

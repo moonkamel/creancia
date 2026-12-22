@@ -21,12 +21,17 @@ export async function previewCsv(text: string): Promise<Preview | { error: strin
   return { headers: csv.headers, sample: csv.rows.slice(0, 5), mapping: guessMapping(csv.headers), total: csv.rows.length };
 }
 
+const OTHER_COMPANY = "Vous avez changé d'entreprise dans un autre onglet : rien n'a été ajouté. Rechargez la page.";
+
+/** `shownOrgId` : entreprise affichée quand la page a été ouverte. */
 export async function runImport(
+  shownOrgId: string,
   text: string,
   mapping: Record<CsvField, number | undefined>,
   lowerPaid = false,
 ): Promise<(ImportCounts & { errors: string[] }) | { error: string }> {
   const { user, organisation } = await requireOrganisation('suivre');
+  if (shownOrgId !== organisation.id) return { error: OTHER_COMPANY };
   if (text.length > MAX_CSV_BYTES) return { error: 'Fichier trop volumineux (5 Mo au maximum).' };
   const rows = mapRows(parseCsv(text), mapping, organisation.paymentTermsDays);
   let counts;

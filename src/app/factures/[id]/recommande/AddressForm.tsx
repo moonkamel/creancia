@@ -1,12 +1,14 @@
 'use client';
 
-import { useActionState } from 'react';
+import { Company } from '@/components/Company';
+import { useKeptForm } from '@/components/useKeptForm';
 import { saveAddressAction, type AddressState } from '../../../entreprise/actions';
 
-export function AddressForm({ address }: { address: string }) {
-  const [state, action, pending] = useActionState(saveAddressAction, { error: null } as AddressState);
+export function AddressForm({ orgId, address }: { orgId: string; address: string }) {
+  const [state, form, pending] = useKeptForm(saveAddressAction, { error: null } as AddressState);
   return (
-    <form action={action} className="stack">
+    <form {...form} className="stack">
+      <Company id={orgId} />
       <div className="field">
         <label htmlFor="org-address">Adresse de votre entreprise</label>
         <input id="org-address" name="address" defaultValue={address} placeholder="12 rue des Lilas, 35000 Rennes" required />

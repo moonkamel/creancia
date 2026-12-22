@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { todayParis } from '@/domain/dates';
 import { normalizeMobile } from '@/domain/phone';
 import { smsAllowedAt, smsSender, smsText } from '@/domain/sms';
 import { Prisma } from '@/generated/prisma/client';
@@ -9,6 +10,7 @@ import { InvoiceBusyError, withInvoiceLock } from '@/server/lock';
 import { UncertainSendError } from '@/server/mail/transport';
 import { staleSources } from '@/server/payments/freshness';
 import { blockFor, loadInvoiceState, outstandingOf } from '@/server/reminders/state';
+import { debtorLink } from '@/server/tokens';
 import type { SmsTransport } from './transport';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -21,8 +23,11 @@ export const SMS_MONTHLY_LIMIT = 50;
 /** Durée du lien court, comme celle de l'espace du client. */
 const LINK_DAYS = 60;
 
+/** Partis, ou peut-être partis : un échec incertain garde sa date d'envoi et compte comme un SMS reçu. */
+const maybeSent = { OR: [{ status: { not: 'ECHEC' as const } }, { sentAt: { not: null } }] };
+
 export const smsSentLately = (orgId: string, now: Date) =>
-  prisma.smsMessage.count({ where: { organisationId: orgId, status: { not: 'ECHEC' }, createdAt: { gte: new Date(now.getTime() - 30 * DAY_MS) } } });
+  prisma.smsMessage.count({ where: { organisationId: orgId, ...maybeSent, createdAt: { gte: new Date(now.getTime() - 30 * DAY_MS) } } });
 
 /** Complète par SMS les relances envoyées il y a quelques jours. Un SMS au plus par relance, jamais renvoyé. */
 export async function sendReminderSms(now: Date, transport: SmsTransport): Promise<{ sent: number; failed: number }> {
@@ -55,12 +60,12 @@ export async function sendReminderSms(now: Date, transport: SmsTransport): Promi
 
 async function sendOne(m: { id: string; invoiceId: string; organisationId: string; sentAt: Date | null }, now: Date, transport: SmsTransport) {
   const s = await loadInvoiceState(m.invoiceId);
-  if (!s || blockFor(s)) return null;
+  if (!s || blockFor(s) || s.dueDate >= todayParis(now)) return null;
   if (s.messages.some((x) => x.sentAt && x.sentAt > m.sentAt!)) return null; // une relance plus récente est partie
   const phone = normalizeMobile(s.client.phone);
   if (!phone) return null;
   const since = new Date(now.getTime() - SAME_PHONE_DAYS * DAY_MS);
-  if (await prisma.smsMessage.count({ where: { phone, organisationId: m.organisationId, status: { not: 'ECHEC' }, createdAt: { gte: since } } })) return null;
+  if (await prisma.smsMessage.count({ where: { phone, organisationId: m.organisationId, ...maybeSent, createdAt: { gte: since } } })) return null;
   if ((await smsSentLately(m.organisationId, now)) >= SMS_MONTHLY_LIMIT) return null;
 
   const code = randomBytes(9).toString('base64url');
@@ -80,15 +85,15 @@ async function sendOne(m: { id: string; invoiceId: string; organisationId: strin
     return 'sent' as const;
   } catch (e) {
     const error = `${(e as Error).message}${e instanceof UncertainSendError ? '. Il est peut-être parti : il ne sera pas renvoyé.' : ''}`.slice(0, 300);
-    await prisma.smsMessage.update({ where: { id: row.id }, data: { status: 'ECHEC', error } });
+    await prisma.smsMessage.update({ where: { id: row.id }, data: { status: 'ECHEC', error, sentAt: e instanceof UncertainSendError ? now : null } });
     await recordAudit(m.organisationId, 'creancia', 'sms.echec', { smsId: row.id, invoiceId: s.id, erreur: error });
     return 'failed' as const;
   }
 }
 
-/** Facture visée par un lien court encore valable. */
-export async function invoiceOfSmsCode(code: string, now = new Date()): Promise<string | null> {
+/** Espace du client visé par un lien court encore valable. L'accès finit avec le lien : l'ouvrir ne le prolonge pas. */
+export async function debtorLinkOfSms(code: string, now = new Date()): Promise<string | null> {
   if (!/^[\w-]{12}$/.test(code)) return null;
   const sms = await prisma.smsMessage.findUnique({ where: { code }, select: { invoiceId: true, createdAt: true } });
-  return sms && now.getTime() - sms.createdAt.getTime() < LINK_DAYS * DAY_MS ? sms.invoiceId : null;
+  return sms && now.getTime() - sms.createdAt.getTime() < LINK_DAYS * DAY_MS ? debtorLink(sms.invoiceId, sms.createdAt) : null;
 }

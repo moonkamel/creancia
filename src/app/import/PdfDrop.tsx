@@ -22,9 +22,10 @@ function describe(r: UploadResult): Omit<Line, 'name'> {
   return { text: 'Prête à vérifier.', ready: true };
 }
 
-async function send(file: File): Promise<Omit<Line, 'name'>> {
+async function send(orgId: string, file: File): Promise<Omit<Line, 'name'>> {
   if (file.size > MAX_BYTES) return { text: 'Fichier trop volumineux : 10 Mo au maximum.', failed: true };
   const form = new FormData();
+  form.set('entreprise', orgId);
   form.set('fichier', file);
   try {
     return describe(await uploadInvoiceAction(form));
@@ -33,7 +34,7 @@ async function send(file: File): Promise<Omit<Line, 'name'>> {
   }
 }
 
-export function PdfDrop() {
+export function PdfDrop({ orgId }: { orgId: string }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -49,7 +50,7 @@ export function PdfDrop() {
     // Un à un : chaque fichier a sa propre ligne d'état, et un échec n'arrête pas les suivants.
     for (const [i, file] of files.entries()) {
       setLines((l) => l.map((x, j) => (j === i ? { ...x, text: 'Lecture en cours…' } : x)));
-      const result = await send(file);
+      const result = await send(orgId, file);
       setLines((l) => l.map((x, j) => (j === i ? { name: x.name, ...result } : x)));
     }
     setBusy(false);

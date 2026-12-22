@@ -62,7 +62,7 @@ export default async function DossierPage({
           <p>{bailiff.name}, {bailiff.office}</p>
         ) : (
           <p>
-            Aucun commissaire de justice choisi : <Link href="/reglages">choisissez-le dans les réglages</Link>.
+            Aucun commissaire de justice choisi{can(role, 'decider') ? <> : <Link href="/reglages">choisissez-le dans les réglages</Link>.</> : '.'}
           </p>
         )}
         {view.routing.procedure === 'L126' && (

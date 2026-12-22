@@ -43,7 +43,8 @@ test('comptable invité, virement à confirmer, coordonnées du client et lettre
   await expect(accountant.getByRole('navigation').getByText('Réglages')).toHaveCount(0);
   await accountant.goto(`/factures/${invoice.id}`);
   await expect(accountant.getByRole('heading', { name: 'Relances' })).toBeVisible();
-  await expect(accountant.locator('main').getByRole('button')).toHaveCount(1); // « Copier » le lien du client
+  await expect(accountant.locator('main').getByRole('button')).toHaveCount(0);
+  await expect(accountant.locator('main')).not.toContainText(/\/d\/[\w-]{20}/);
   await accountant.goto('/reglages');
   await expect(accountant.getByRole('alert').filter({ hasText: 'demandez au dirigeant' })).toBeVisible();
   await other.close();
@@ -77,10 +78,31 @@ test('comptable invité, virement à confirmer, coordonnées du client et lettre
   await page.getByLabel('Adresse de votre entreprise').fill('12 rue des Lilas, 35000 Rennes');
   await page.getByRole('button', { name: "Enregistrer l'adresse" }).click();
   await page.getByLabel('Rue, pour un recommandé (facultatif)').fill('1 rue du Port');
+  // Une erreur ne fait pas perdre la saisie.
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Adresse incomplète' })).toBeVisible();
+  await expect(page.getByLabel('Rue, pour un recommandé (facultatif)')).toHaveValue('1 rue du Port');
   await page.getByLabel('Code postal').fill('35400');
   await page.getByLabel('Ville').fill('Saint-Malo');
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.getByTestId('lettre')).toContainText('vaut mise en demeure de payer');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Télécharger la lettre (PDF)' }).click()]);
   expect(download.suggestedFilename()).toBe('mise-en-demeure.pdf');
+});
+
+test('onglet resté ouvert sur une autre entreprise : les réglages ne sont pas modifiés', async ({ page, context, baseURL }) => {
+  await loginAsNewCompany(context, baseURL as string, { siren: '552081317', iban: 'FR7630006000011234567890189' });
+  await page.goto('/reglages');
+  await sql(`INSERT INTO "Organisation"(id,siren,name) VALUES ('org_e2e_autre','542051180','Deuxième SARL')`);
+  await sql(
+    `INSERT INTO "Membership"(id,"organisationId","userId",role) SELECT 'mem_e2e_autre','org_e2e_autre',m."userId",'DIRIGEANT' FROM "Membership" m JOIN "Organisation" o ON o.id = m."organisationId" WHERE o.siren = '552081317'`,
+  );
+  const second = await context.newPage();
+  await second.goto('/');
+  await second.getByText("Changer d'entreprise").click();
+  await second.getByRole('button', { name: 'Deuxième SARL' }).click();
+  await expect(second.getByText('Deuxième SARL').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Enregistrer' }).first().click();
+  await expect(page.getByRole('alert').filter({ hasText: "rien n'a été modifié" })).toBeVisible();
+  expect(await sql(`SELECT iban FROM "Organisation" WHERE id = 'org_e2e_autre'`)).toEqual([{ iban: null }]);
 });

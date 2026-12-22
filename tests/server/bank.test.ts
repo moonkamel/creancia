@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/server/db';
 import { bridge } from '@/server/bank/bridge';
 import type { BankCredit, BankProvider, BankState } from '@/server/bank/provider';
-import { confirmTransfer, disconnectBank, dismissTransfer, finishBankConnection, listTransfers, receiveCredit, startBankConnection, syncBanks } from '@/server/bank/sync';
+import { confirmTransfer, detachPayment, disconnectBank, dismissTransfer, finishBankConnection, listTransfers, receiveCredit, startBankConnection, syncBanks } from '@/server/bank/sync';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
 import { alertStaleSources, staleSources } from '@/server/payments/freshness';
 import { blockFor, loadInvoiceState } from '@/server/reminders/state';
@@ -70,6 +70,67 @@ describe('virement reçu', () => {
     await prisma.payment.create({ data: { invoiceId: a, date: '2026-11-12', amount: 40000, source: 'MANUEL', recordedAt: new Date('2026-11-13') } });
     expect(await receive({ amount: 50000 })).toBe('A_CONFIRMER');
     expect(await block(a)).toBe('VIREMENT_A_CONFIRMER');
+  });
+});
+
+describe('relecture : jamais deux fois', () => {
+  const connect = async () => {
+    await startBankConnection(orgId, 'marie@atelier.fr', bank);
+    await finishBankConnection(orgId, 'marie', bank, now);
+  };
+  it('banque reconnectée : les mêmes virements reviennent sous d’autres identifiants', async () => {
+    await connect();
+    credits = [credit({ amount: 30000 })];
+    await syncBanks(bank, now, transport);
+    await disconnectBank(orgId, 'marie', bank);
+    await connect();
+    credits = [credit({ id: 'nouveau', amount: 30000 })];
+    await syncBanks(bank, now, transport);
+    await syncBanks(bank, now, transport);
+    expect(await paid()).toEqual([['BANQUE', 30000]]);
+    expect(await listTransfers(orgId)).toEqual([]);
+  });
+  it('même banque ajoutée une seconde fois : on demande, rien n’est ajouté seul', async () => {
+    await connect();
+    credits = [credit({ amount: 30000 }), credit({ id: 't2', amount: 30000 })];
+    await syncBanks(bank, now, transport);
+    expect(await paid()).toEqual([['BANQUE', 30000]]);
+    expect(await listTransfers(orgId)).toHaveLength(1);
+  });
+  it('virement écarté : son libellé est effacé et il ne revient pas après une reconnexion', async () => {
+    await connect();
+    credits = [credit({ amount: 30000 })];
+    await syncBanks(bank, now, transport);
+    await detachPayment(orgId, (await prisma.payment.findFirstOrThrow()).id, 'marie');
+    expect(JSON.stringify(await prisma.bankTransaction.findMany())).not.toContain('DUPONT');
+    await disconnectBank(orgId, 'marie', bank);
+    await connect();
+    credits = [credit({ id: 'nouveau', amount: 30000 })];
+    await syncBanks(bank, now, transport);
+    expect(await paid()).toEqual([]);
+    expect(await listTransfers(orgId)).toEqual([]);
+  });
+  it('règlement importé après le virement, mais daté de l’échéance : même argent', async () => {
+    await prisma.payment.create({ data: { invoiceId: a, date: '2026-10-01', amount: 30000, source: 'IMPORT', recordedAt: new Date('2026-12-01') } });
+    expect(await receive({ date: '2026-11-01', amount: 30000 })).toBe('RATTACHE');
+    expect(await paid()).toEqual([['IMPORT', 30000]]);
+  });
+  it('mensualité notée avant le virement : le nouveau virement compte', async () => {
+    await prisma.payment.create({ data: { invoiceId: a, date: '2026-10-05', amount: 30000, source: 'MANUEL', recordedAt: new Date('2026-11-05') } });
+    expect(await receive({ amount: 30000 })).toBe('RATTACHE');
+    expect(await paid()).toEqual([['MANUEL', 30000], ['BANQUE', 30000]]);
+  });
+  it('un montant différent déjà noté est montré avant la réponse', async () => {
+    await prisma.payment.create({ data: { invoiceId: a, date: '2026-11-12', amount: 40000, source: 'MANUEL', recordedAt: new Date('2026-11-13') } });
+    await receive({ amount: 50000 });
+    expect((await listTransfers(orgId))[0].candidates[0].noted).toBe(40000);
+  });
+  it('deux réponses en même temps ne dépensent pas deux fois le virement', async () => {
+    const c = await invoice('F-2026-003', 200000);
+    await receive({ label: 'VIR DUPONT BTP', amount: 25000 });
+    const [t] = await listTransfers(orgId);
+    await Promise.all([confirmTransfer(orgId, t.id, a, 'marie'), confirmTransfer(orgId, t.id, c, 'marie')]);
+    expect((await paid()).reduce((n, [, x]) => n + (x as number), 0)).toBe(25000);
   });
 });
 
@@ -163,6 +224,10 @@ describe('Bridge', () => {
   it('ne garde que les virements reçus, en euros, passés', async () => {
     const p = bridge('i', 's', reply({ ...token, transactions: { resources: [row, { ...row, id: 2, amount: -5 }, { ...row, id: 3, future: true }, { ...row, id: 4, currency_code: 'USD' }, { ...row, id: 5, deleted: true }], pagination: { next_uri: null } } }));
     expect(await p.credits('u', '2026-10-01')).toEqual({ credits: [{ id: '1', date: '2026-11-12', amount: 1234, label: 'VIR F-1' }], removed: ['5'] });
+  });
+  it('« null » écrit en toutes lettres : dernière page', async () => {
+    const p = bridge('i', 's', reply({ 'authorization/token': { access_token: 'T' }, transactions: { resources: [], pagination: { next_uri: 'null' } } }));
+    expect(await p.credits('u', '2026-10-01')).toEqual({ credits: [], removed: [] });
   });
   it('n’envoie jamais le jeton vers une autre adresse', async () => {
     const p = bridge('i', 's', reply({ ...token, transactions: { resources: [], pagination: { next_uri: 'https://exemple.fr/v3' } } }));

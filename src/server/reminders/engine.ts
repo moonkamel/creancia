@@ -160,11 +160,12 @@ async function sendOne(
 ) {
   const s = await loadInvoiceState(msg.invoiceId);
   const block = s ? blockFor(s) : 'SOLDEE';
-  if (s && block && RESUMABLE_BLOCKS.includes(block)) {
-    // Arrêt choisi par le dirigeant et réversible : le message est retiré pour que l'étape soit
-    // replanifiée (préavis compris) à la reprise, au lieu d'être consommée.
+  const postponed = !!s && !block && msg.kind !== 'RAPPEL' && s.dueDate >= today;
+  if (s && (postponed || (block && RESUMABLE_BLOCKS.includes(block)))) {
+    // Arrêt réversible choisi par le dirigeant, ou échéance repoussée depuis : le message est retiré pour que
+    // l'étape soit replanifiée (préavis compris) le moment venu, au lieu d'être consommée.
     await prisma.message.delete({ where: { id: msg.id } });
-    await recordAudit(msg.organisationId, ACTOR, 'relance.retiree', { messageId: msg.id, invoiceId: msg.invoiceId, motif: block });
+    await recordAudit(msg.organisationId, ACTOR, 'relance.retiree', { messageId: msg.id, invoiceId: msg.invoiceId, motif: block ?? 'ECHEANCE_REPOUSSEE' });
     report.cancelled++;
     return;
   }
@@ -439,7 +440,7 @@ export async function runReminderTick(opts: TickOptions): Promise<TickReport> {
   if (sms) report.sms = (await sendReminderSms(now, sms)).sent;
   await followLetters(now, transport, opts.letters);
   await postponeStale(today, report);
-  report.plansBroken = await checkPlans(today, transport);
+  report.plansBroken = await checkPlans(today, transport, await staleSources(now));
   const orgs = await prisma.scenario.findMany({ where: { activatedAt: { not: null } }, select: { organisationId: true } });
   for (const { organisationId } of orgs) {
     await resendApprovalRequests(organisationId, now, transport);

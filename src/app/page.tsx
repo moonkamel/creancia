@@ -61,8 +61,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
   const asOf = todayParis();
   if (!(await getSession())?.user) return <Landing today={asOf} />;
   const { organisation, role, companies } = await requireOrganisation();
+  const { acces } = await searchParams;
   const [follow, decide] = [can(role, 'suivre'), can(role, 'decider')];
-  const [d, r, drafts, problems, transfers] = await Promise.all([getDashboard(organisation.id, asOf), getReminderDashboard(organisation.id, asOf), countDrafts(organisation.id), listInboundProblems(organisation.id), listTransfers(organisation.id)]);
+  const [d, r, allDrafts, allProblems, transfers] = await Promise.all([getDashboard(organisation.id, asOf), getReminderDashboard(organisation.id, asOf), countDrafts(organisation.id), listInboundProblems(organisation.id), listTransfers(organisation.id)]);
+  // En consultation seule, on ne propose pas ce que la personne ne peut pas ouvrir.
+  const [drafts, problems] = follow ? [allDrafts, allProblems] : [0, []];
   const split = moneySplit(d.invoices);
   const others = transfers.length + drafts + problems.length + r.plansToReview.length + r.openDisputes.length + r.prescriptionSoon.length + r.stoppedByPartialPayment.length;
   const empty = d.invoices.length === 0;
@@ -77,7 +80,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
         </div>
         {!empty && follow && <Link className="button wide-only" href="/import"><Icon name="plus" /> Importer des factures</Link>}
       </header>
-      {(await searchParams).acces === 'refuse' && <p role="alert" className="error">Votre accès ne permet pas cette action : demandez au dirigeant.</p>}
+      {acces === 'entreprise' && <p role="alert" className="error">Vous avez changé d&apos;entreprise dans un autre onglet : rien n&apos;a été modifié. Vous voyez maintenant {organisation.name}.</p>}
+      {acces === 'refuse' && <p role="alert" className="error">Votre accès ne permet pas cette action : demandez au dirigeant.</p>}
       {companies.length > 1 && (
         <details className="card" data-testid="entreprises">
           <summary>Changer d&apos;entreprise</summary>
@@ -147,8 +151,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
 
       {(!r.active || r.toValidate.length > 0 || others > 0 || r.missingEmail > 0) && !(empty && others === 0) && (
         <section className="stack">
-          <h2>À faire</h2>
-          {!r.active && (
+          <h2>{follow ? 'À faire' : 'À savoir'}</h2>
+          {!r.active && !decide && <p className="callout">Les relances automatiques ne sont pas activées : c&apos;est au dirigeant de le faire.</p>}
+          {!r.active && decide && (
             <ul className="list" data-testid="relances-inactives">
               <Task href="/relances" icon="send" title="Activer les relances automatiques">Aucune relance ne part pour l&apos;instant. Relisez les modèles et activez.</Task>
             </ul>
@@ -157,7 +162,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
             <ul className="list" data-testid="a-valider">
               {r.toValidate.map((m) => (
                 <Task key={m.messageId} href={`/factures/${m.invoiceId}`} icon="mail" title={`${m.clientName} · ${m.number}`}>
-                  {STEP_LABELS[m.kind]} à approuver{m.status === 'REPORTE' ? ' : reportée, sans réponse de votre part' : ''}
+                  {STEP_LABELS[m.kind]} {decide ? 'à approuver' : 'en attente de l’accord du dirigeant'}{m.status === 'REPORTE' ? ' : reportée, sans réponse' : ''}
                 </Task>
               ))}
             </ul>
@@ -166,7 +171,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
             <ul className="list" data-testid="a-traiter">
               {transfers.length > 0 && (
                 <Task testid="virements" href="/virements" icon="coins" title={plural(transfers.length, 'virement à confirmer', 'virements à confirmer')}>
-                  De quelle facture s&apos;agit-il ? Les relances concernées attendent votre réponse.
+                  {follow ? <>De quelle facture s&apos;agit-il ? Les relances concernées attendent votre réponse.</> : 'Les relances concernées attendent une réponse.'}
                 </Task>
               )}
               {r.prescriptionSoon.map((p) => (
@@ -175,14 +180,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
                 </Task>
               ))}
               {r.plansToReview.map((p) => (
-                <Task key={p.planId} href={`/factures/${p.invoiceId}`} icon="calendar" title={`${p.clientName} · ${p.number}`}>Échéancier proposé : à accepter ou refuser</Task>
+                <Task key={p.planId} href={`/factures/${p.invoiceId}`} icon="calendar" title={`${p.clientName} · ${p.number}`}>{decide ? 'Échéancier proposé : à accepter ou refuser' : 'Échéancier proposé, en attente de l’accord du dirigeant'}</Task>
               ))}
               {r.openDisputes.map((x) => (
                 <Task key={x.disputeId} href={`/factures/${x.invoiceId}`} icon="alert" tone="warn" title={`${x.clientName} · ${x.number}`}>Litige signalé : {x.reason}</Task>
               ))}
               {r.stoppedByPartialPayment.map((p) => (
                 <Task key={p.invoiceId} testid="paiement-partiel" href={`/factures/${p.invoiceId}`} icon="coins" tone="warn" title={`${p.clientName} · ${p.number}`}>
-                  Paiement partiel reçu, relances arrêtées : il reste <Money cents={p.outstanding} />. Reprenez-les si le reste est dû.
+                  Paiement partiel reçu, relances arrêtées : il reste <Money cents={p.outstanding} />.{follow && ' Reprenez-les si le reste est dû.'}
                 </Task>
               ))}
               {problems.length > 0 && (
@@ -198,7 +203,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
             </ul>
           )}
           {r.missingEmail > 0 && (
-            <p className="callout">{plural(r.missingEmail, 'facture', 'factures')} en retard sans e-mail client : ouvrez-{r.missingEmail > 1 ? 'les' : 'la'} pour l&apos;ajouter.</p>
+            <p className="callout">{plural(r.missingEmail, 'facture', 'factures')} en retard sans e-mail client{follow ? ` : ouvrez-${r.missingEmail > 1 ? 'les' : 'la'} pour l’ajouter` : ''}.</p>
           )}
         </section>
       )}
@@ -216,6 +221,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
             }))}
           />
         </section>
+      )}
+      {!companies.some((c) => c.role === 'DIRIGEANT') && (
+        <p className="muted small">Vous dirigez aussi une entreprise ? <Link href="/demarrage">Créez son espace</Link>.</p>
       )}
     </section>
   );

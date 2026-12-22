@@ -85,6 +85,17 @@ describe('runReminderTick', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('échéance repoussée après le préavis : la relance de retard ne part pas', async () => {
+    await setup();
+    await tick('2026-10-05');
+    expect((await messages()).some((m) => m.kind !== 'RAPPEL' && m.status === 'PLANIFIE')).toBe(true);
+    sent = [];
+    await prisma.invoice.updateMany({ data: { dueDate: '2026-12-01' } });
+    await tick('2026-10-06');
+    expect(toClient()).toHaveLength(0);
+    expect((await messages()).filter((m) => m.kind !== 'RAPPEL')).toHaveLength(0);
+  });
+
   it('préavis puis envoi', async () => {
     await setup();
     const r1 = await tick('2026-09-25');

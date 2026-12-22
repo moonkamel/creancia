@@ -163,6 +163,15 @@ describe('suivi des échéanciers', () => {
     expect(toBoss()).toHaveLength(0);
   });
 
+  it('virement à confirmer ou banque pas relue : pas de rupture', async () => {
+    const { org, invoice } = await acceptedPlan();
+    const tx = await prisma.bankTransaction.create({ data: { organisationId: org.id, externalId: 't', date: '2026-11-20', amount: 30000, label: 'VIR', status: 'A_CONFIRMER', candidates: { connect: { id: invoice.id } } } });
+    expect(await checkPlans('2026-11-26', transport)).toBe(0);
+    await prisma.bankTransaction.delete({ where: { id: tx.id } });
+    expect(await checkPlans('2026-11-26', transport, new Map([[org.id, ['BANQUE']]]))).toBe(0);
+    expect(await checkPlans('2026-11-26', transport)).toBe(1);
+  });
+
   it("un paiement partiel pendant l'échéancier n'empêche pas la reprise après rupture", async () => {
     const { invoice } = await acceptedPlan();
     await prisma.payment.create({ data: { invoiceId: invoice.id, date: '2026-11-20', amount: 30000, source: 'MANUEL' } });

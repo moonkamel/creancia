@@ -6,6 +6,7 @@ import { Submit } from '@/components/Submit';
 import { BLOCK_LABELS } from '@/domain/reminder-rules';
 import { prisma } from '@/server/db';
 import { activeLetter, draftLetter, letterQuote } from '@/server/letters/letters';
+import { staleSources } from '@/server/payments/freshness';
 import { requireOrganisation } from '@/server/session';
 import { ContactForm } from '../../../clients/[id]/ContactForm';
 import { AddressForm } from './AddressForm';
@@ -14,7 +15,7 @@ import { sendLetterAction } from './actions';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Mise en demeure en recommandé — Créancia' };
 
-async function Order({ orgId, invoiceId, pages }: { orgId: string; invoiceId: string; pages: number }) {
+async function Order({ orgId, invoiceId, pages, digest }: { orgId: string; invoiceId: string; pages: number; digest: string }) {
   let quote;
   try {
     quote = await letterQuote(orgId, pages);
@@ -31,7 +32,7 @@ async function Order({ orgId, invoiceId, pages }: { orgId: string; invoiceId: st
     );
   }
   return (
-    <form action={sendLetterAction.bind(null, invoiceId, quote.price)} className="card stack todo">
+    <form action={sendLetterAction.bind(null, invoiceId, { ...quote, digest })} className="card stack todo">
       <h2>{quote.test ? 'Essayer sans rien poster' : 'Faire poster la lettre'}</h2>
       <p>
         Prix annoncé par MySendingBox : <strong><Money cents={quote.price} /></strong>, facturé sur votre compte chez eux. La TVA sur leur service peut s&apos;y ajouter.
@@ -51,7 +52,7 @@ export default async function LetterPage({ params, searchParams }: { params: Pro
   const { organisation } = await requireOrganisation('decider');
   const invoice = await prisma.invoice.findFirst({ where: { id, organisationId: organisation.id }, include: { client: true } });
   if (!invoice) notFound();
-  const [draft, active] = await Promise.all([draftLetter(organisation.id, id), activeLetter(id)]);
+  const [draft, active, stale] = await Promise.all([draftLetter(organisation.id, id), activeLetter(id), staleSources(new Date()).then((m) => m.has(organisation.id))]);
   const { client } = invoice;
   return (
     <section className="page reading">
@@ -67,7 +68,7 @@ export default async function LetterPage({ params, searchParams }: { params: Pro
           <p className="callout">{draft.reason}</p>
           {draft.reason === BLOCK_LABELS.VIREMENT_A_CONFIRMER && <div><Link className="button" href="/virements">Répondre</Link></div>}
           {draft.fix === 'CLIENT' && <ContactForm clientId={client.id} values={{ email: client.email ?? '', phone: client.phone ?? '', street: client.street, postalCode: client.postalCode, city: client.city }} />}
-          {draft.fix === 'ENTREPRISE' && <AddressForm address={organisation.address} />}
+          {draft.fix === 'ENTREPRISE' && <AddressForm orgId={organisation.id} address={organisation.address} />}
           {draft.fix === 'IBAN' && <div><Link className="button" href="/reglages">Ouvrir les réglages</Link></div>}
         </div>
       )}
@@ -78,7 +79,8 @@ export default async function LetterPage({ params, searchParams }: { params: Pro
             <pre className="message-text" data-testid="lettre">{draft.lines.map((l) => l.replace(/^# /, '')).join('\n')}</pre>
             <div><a className="button secondary" href={`/factures/${id}/recommande/lettre`}><Icon name="file" /> Télécharger la lettre (PDF)</a></div>
           </div>
-          {!active && <Order orgId={organisation.id} invoiceId={id} pages={draft.pages} />}
+          {stale && <p className="callout">Vos paiements n&apos;ont pas pu être relus récemment. Vérifiez sur votre compte que ce client n&apos;a pas payé avant d&apos;envoyer.</p>}
+          {!active && <Order orgId={organisation.id} invoiceId={id} pages={draft.pages} digest={draft.digest} />}
         </>
       )}
     </section>

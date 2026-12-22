@@ -4,6 +4,7 @@ import { getGateway } from '@/server/payments/gateway';
 import { refreshStripeStatus } from '@/server/payments/connect';
 import { requireOrganisation } from '@/server/session';
 import { listActiveBailiffs } from '@/server/repos/bailiffs';
+import { Company } from '@/components/Company';
 import { Section } from '@/components/Section';
 import { Submit } from '@/components/Submit';
 import { chooseBailiffAction, connectStripeAction, renewInboundAddressAction } from './actions';
@@ -35,6 +36,7 @@ async function OnlinePayment({ orgId, accountId, enabled, back }: { orgId: strin
   }
   return (
     <form action={connectStripeAction} className="stack">
+      <Company id={orgId} />
       <p>
         {accountId
           ? 'Vérification en cours chez Stripe. Si Stripe vous demande encore des informations, reprenez la connexion.'
@@ -45,11 +47,12 @@ async function OnlinePayment({ orgId, accountId, enabled, back }: { orgId: strin
   );
 }
 
-async function BailiffChoice({ current, saved, unknown }: { current: string | null; saved: boolean; unknown: boolean }) {
+async function BailiffChoice({ orgId, current, saved, unknown }: { orgId: string; current: string | null; saved: boolean; unknown: boolean }) {
   const bailiffs = await listActiveBailiffs();
   if (bailiffs.length === 0) return <p>Aucun commissaire de justice partenaire n&apos;est encore disponible.</p>;
   return (
     <form action={chooseBailiffAction} className="stack" data-testid="commissaire">
+      <Company id={orgId} />
       <p>Quand une facture reste impayée, votre dossier lui est transmis, après votre accord.</p>
       <div className="field">
       <label htmlFor="bailiffId">Votre commissaire de justice</label>
@@ -77,6 +80,7 @@ export default async function ReglagesPage({ searchParams }: { searchParams: Pro
     <section className="page">
       <h1>Réglages</h1>
       <SettingsForm
+        orgId={o.id}
         values={{
           iban: o.iban ?? '',
           bic: o.bic ?? '',
@@ -91,6 +95,7 @@ export default async function ReglagesPage({ searchParams }: { searchParams: Pro
         <Section title="Recevoir vos factures par e‑mail">
           <InboundAddress address={address} />
           <form action={renewInboundAddressAction} className="stack">
+            <Company id={o.id} />
             <p className="muted small">Vous recevez des documents indésirables ? Changez d&apos;adresse : l&apos;ancienne cessera aussitôt de fonctionner.</p>
             <div><Submit className="secondary">Changer d&apos;adresse</Submit></div>
           </form>
@@ -104,7 +109,7 @@ export default async function ReglagesPage({ searchParams }: { searchParams: Pro
       <Section title="SMS de relance"><Sms org={o} /></Section>
       <Section id="courrier" title="Courrier recommandé"><Letters org={o} /></Section>
       <Section title="Commissaire de justice">
-        <BailiffChoice current={o.bailiffId} saved={commissaire === 'ok'} unknown={commissaire === 'inconnu'} />
+        <BailiffChoice orgId={o.id} current={o.bailiffId} saved={commissaire === 'ok'} unknown={commissaire === 'inconnu'} />
       </Section>
       <Section id="acces" title="Accès"><Access orgId={o.id} userId={user.id} /></Section>
     </section>

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 import { renderTemplate } from '@/domain/compose';
@@ -14,7 +15,7 @@ import { SIGN_OFF, appUrl, send } from '@/server/debtor/notify';
 import { withInvoiceLock } from '@/server/lock';
 import type { MailTransport } from '@/server/mail/transport';
 import { summaryPdf } from '@/server/procedure/summary-pdf';
-import { blockFor, chargesFor, loadInvoiceState, outstandingOf } from '@/server/reminders/state';
+import { blockFor, chargesFor, loadInvoiceState, outstandingOf, totalPaid } from '@/server/reminders/state';
 import { getRates } from '@/server/repos/rates';
 import { ensureScenario } from '@/server/repos/scenarios';
 import { decryptSecret, encryptSecret } from '@/server/secrets';
@@ -27,9 +28,10 @@ const ACTOR = 'courrier';
 const HOUR_MS = 60 * 60 * 1000;
 const contextOf = (orgId: string) => `courrier:${orgId}`;
 /** Ces arrêts ne concernent que les relances automatiques : le dirigeant peut tout de même écrire. */
-const ALLOWED_BLOCKS: BlockReason[] = ['PAUSE', 'RELANCES_INACTIVES', 'SANS_EMAIL', 'PAIEMENT_RECU'];
+const ALLOWED_BLOCKS: BlockReason[] = ['PAUSE', 'RELANCES_INACTIVES', 'SANS_EMAIL'];
 /** La clé d'idempotence du prestataire vaut 24 h : au-delà, un nouvel essai pourrait poster deux lettres. */
 const RETRY_HOURS = 20;
+const CHECK_ACCOUNT = 'Vérifiez votre compte MySendingBox avant de recommencer.';
 const CHECK_EVERY_MS = 3 * HOUR_MS;
 const FOLLOW_DAYS = 60;
 
@@ -53,7 +55,7 @@ export async function disconnectLetters(orgId: string, actor: string): Promise<v
 
 export type LetterDraft =
   | { ok: false; reason: string; fix: 'CLIENT' | 'ENTREPRISE' | 'IBAN' | null }
-  | { ok: true; to: PostalAddress; from: PostalAddress; lines: string[]; pdf: Uint8Array; pages: number; claimed: Cents };
+  | { ok: true; to: PostalAddress; from: PostalAddress; lines: string[]; pdf: Uint8Array; pages: number; claimed: Cents; /** Reconnaît la lettre affichée. */ digest: string };
 
 const no = (reason: string, fix: 'CLIENT' | 'ENTREPRISE' | 'IBAN' | null = null) => ({ ok: false as const, reason, fix });
 
@@ -64,7 +66,8 @@ export async function draftLetter(orgId: string, invoiceId: string, now = new Da
   const today = todayParis(now);
   if (outstandingOf(s) <= 0) return no(BLOCK_LABELS.SOLDEE);
   if (s.dueDate >= today) return no("Cette facture n'est pas encore en retard.");
-  const block = blockFor(s);
+  // Un acompte n'empêche pas d'écrire, mais il ne doit pas masquer un litige, un échéancier ou une procédure.
+  const block = blockFor({ ...s, remindersResumedPaid: totalPaid(s) });
   if (block && !ALLOWED_BLOCKS.includes(block)) return no(BLOCK_LABELS[block]);
   const org = s.organisation;
   if (!org.iban) return no("Indiquez votre IBAN dans les réglages : la lettre dit où payer.", 'IBAN');
@@ -93,7 +96,8 @@ export async function draftLetter(orgId: string, invoiceId: string, now = new Da
   const pdf = new Uint8Array(await summaryPdf(lines));
   // Une page d'adresse est ajoutée par le prestataire, et facturée.
   const pages = (await PDFDocument.load(pdf)).getPageCount() + 1;
-  return { ok: true, to, from, lines, pdf, pages, claimed: charges?.totalDue ?? outstandingOf(s) };
+  const digest = createHash('sha256').update(JSON.stringify([to, from, lines])).digest('hex');
+  return { ok: true, to, from, lines, pdf, pages, claimed: charges?.totalDue ?? outstandingOf(s), digest };
 }
 
 async function providerOf(orgId: string, make: MakeLetters): Promise<LetterProvider | null> {
@@ -110,16 +114,25 @@ export async function letterQuote(orgId: string, pages: number, make: MakeLetter
 const ACTIVE: LetterStatus[] = ['ENVOI_EN_COURS', 'TRANSMIS', 'DEPOSE', 'DISTRIBUE'];
 export const activeLetter = (invoiceId: string) => prisma.letter.findFirst({ where: { invoiceId, test: false, status: { in: ACTIVE } } });
 
-/** Poste la mise en demeure, au prix accepté par le dirigeant. Renvoie l'erreur à afficher, ou null. */
+/** Ce que le dirigeant a lu avant de confirmer. */
+export interface ShownLetter {
+  price: Cents;
+  test: boolean;
+  digest: string;
+}
+
+/** Poste la mise en demeure telle que le dirigeant l'a lue et acceptée. Renvoie l'erreur à afficher, ou null. */
 export async function sendLetter(
-  orgId: string, invoiceId: string, o: { acceptedPrice: Cents; actor: string; now?: Date; make?: MakeLetters },
+  orgId: string, invoiceId: string, o: { shown: ShownLetter; actor: string; now?: Date; make?: MakeLetters },
 ): Promise<string | null> {
   const now = o.now ?? new Date();
   const provider = await providerOf(orgId, o.make ?? mysendingbox);
   if (!provider) return "Connectez d'abord MySendingBox dans les réglages.";
+  if (provider.test !== o.shown.test) return "Votre clé MySendingBox a changé : rien n'est parti. Relisez cette page et confirmez de nouveau.";
   return withInvoiceLock(invoiceId, async () => {
     const draft = await draftLetter(orgId, invoiceId, now);
     if (!draft.ok) return draft.reason;
+    if (draft.digest !== o.shown.digest) return "La lettre a changé depuis son affichage : rien n'est parti. Relisez-la et confirmez de nouveau.";
     if (await activeLetter(invoiceId)) return 'Un recommandé est déjà parti pour cette facture.';
     if (!provider.test) {
       let price: Cents;
@@ -128,7 +141,7 @@ export async function sendLetter(
       } catch (e) {
         return e instanceof LetterRefusedError ? e.message : "MySendingBox n'a pas répondu : rien n'est parti, réessayez.";
       }
-      if (price > o.acceptedPrice) return "Le prix vient de changer : rien n'est parti. Vérifiez-le et confirmez de nouveau.";
+      if (price > o.shown.price) return "Le prix vient de changer : rien n'est parti. Vérifiez-le et confirmez de nouveau.";
     }
     const { number } = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { number: true } });
     const file = await saveBytes(orgId, `mise-en-demeure-${number}.pdf`, draft.pdf);
@@ -144,7 +157,7 @@ export async function sendLetter(
 }
 
 /** Transmet la lettre au prestataire ; à répéter sans risque avec la même clé pendant 24 h. */
-async function post(letter: Letter, provider: LetterProvider, now: Date): Promise<string | null> {
+async function post(letter: Letter, provider: LetterProvider, now: Date, again = false): Promise<string | null> {
   try {
     const { to, from } = JSON.parse(letter.recipient) as { to: PostalAddress; from: PostalAddress };
     const r = await provider.send({ key: letter.id, to, from, pdf: await readFile(letter.pdfPath), description: `Créancia ${letter.id}` });
@@ -152,8 +165,10 @@ async function post(letter: Letter, provider: LetterProvider, now: Date): Promis
     return null;
   } catch (e) {
     if (e instanceof LetterRefusedError) {
-      await prisma.letter.update({ where: { id: letter.id }, data: { status: 'ECHEC', error: e.message, closedAt: now } });
-      return e.message;
+      // Au second essai, le refus ne dit rien du premier, resté sans réponse : la lettre est peut-être partie.
+      const error = again ? `${e.message} Le premier essai est resté sans réponse. ${CHECK_ACCOUNT}` : e.message;
+      await prisma.letter.update({ where: { id: letter.id }, data: { status: 'ECHEC', error, closedAt: now } });
+      return error;
     }
     await prisma.letter.update({ where: { id: letter.id }, data: { error: 'MySendingBox n’a pas encore confirmé : nouvel essai automatique dans l’heure, sans risque de double envoi.' } });
     return null;
@@ -181,13 +196,13 @@ async function retry(letterId: string, provider: LetterProvider, now: Date, tran
   const letter = await prisma.letter.findUniqueOrThrow({ where: { id: letterId } });
   if (letter.providerId || letter.closedAt) return;
   if (now.getTime() - letter.createdAt.getTime() < RETRY_HOURS * HOUR_MS) {
-    await post(letter, provider, now);
+    const refused = await post(letter, provider, now, true);
+    if (refused) await tell(letter, 'ECHEC', transport, refused);
     return;
   }
-  await prisma.letter.update({
-    where: { id: letter.id }, data: { status: 'ECHEC', closedAt: now, error: 'MySendingBox n’a jamais confirmé cet envoi. Vérifiez votre compte MySendingBox avant de recommencer.' },
-  });
-  await tell(letter, 'ECHEC', transport);
+  const error = `MySendingBox n’a jamais confirmé cet envoi. ${CHECK_ACCOUNT}`;
+  await prisma.letter.update({ where: { id: letter.id }, data: { status: 'ECHEC', closedAt: now, error } });
+  await tell(letter, 'ECHEC', transport, error);
 }
 
 const RETURN_REASONS: Record<string, string> = {
@@ -237,15 +252,16 @@ async function follow(letter: Letter, state: LetterState, provider: LetterProvid
   }
 }
 
-async function tell(letter: Letter, status: LetterStatus, transport: MailTransport): Promise<void> {
+async function tell(letter: Letter, status: LetterStatus, transport: MailTransport, detail?: string): Promise<void> {
   const [boss, invoice] = await Promise.all([
     findBoss(letter.organisationId), prisma.invoice.findUniqueOrThrow({ where: { id: letter.invoiceId }, include: { client: true } }),
   ]);
   if (!boss) return;
-  const what = status === 'DISTRIBUE' ? 'a été distribué' : status === 'RETOURNE' ? 'est revenu sans avoir été remis' : "n'a pas pu être acheminé";
+  const what = status === 'DISTRIBUE' ? 'a été distribué' : status === 'RETOURNE' ? 'est revenu sans avoir été remis' : detail ? "n'est pas confirmé" : "n'a pas pu être acheminé";
   try {
     await send(transport, boss.email, 'Créancia', `Recommandé à ${invoice.client.name} : ${status === 'DISTRIBUE' ? 'distribué' : status === 'RETOURNE' ? 'retourné' : 'échec'}`, [
       'Bonjour,', `Votre recommandé pour la facture ${invoice.number} ${what}${letter.test ? ' (essai, rien n’a été posté)' : ''}.`,
+      ...(detail ? [detail] : []),
       `Voir la facture : ${appUrl(`/factures/${invoice.id}`)}`, SIGN_OFF,
     ]);
   } catch (e) {

@@ -7,16 +7,19 @@ import { PdfDrop } from './PdfDrop';
 export const metadata = { title: 'Importer des factures — Créancia' };
 
 export default async function ImportPage() {
-  const { organisation } = await requireOrganisation('suivre');
+  const { organisation, companies } = await requireOrganisation('suivre');
   const address = await ensureInboundAddress(organisation.id);
   return (
     <section className="page">
-      <h1>Importer des factures</h1>
+      <header className="stack-tight">
+        <h1>Importer des factures</h1>
+        {companies.length > 1 && <p>Pour <strong>{organisation.name}</strong></p>}
+      </header>
       <div className="columns">
       <div className="card stack">
         <h2>Déposer des factures (PDF ou photo)</h2>
         <p className="muted">Créancia les lit, vous vérifiez et confirmez. Aucune relance ne part avant.</p>
-        <PdfDrop />
+        <PdfDrop orgId={organisation.id} />
       </div>
       {address && (
         <div className="card stack">
@@ -28,7 +31,7 @@ export default async function ImportPage() {
       <div className="card stack">
         <h2>Importer un tableau (Excel ou CSV)</h2>
         <p className="muted">Déposez un tableau Excel ou CSV, par exemple un export de votre logiciel de facturation.</p>
-        <Importer />
+        <Importer orgId={organisation.id} />
       </div>
     </section>
   );

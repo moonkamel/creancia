@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '@/server/db';
 import { UncertainSendError } from '@/server/mail/transport';
-import { SMS_MONTHLY_LIMIT, invoiceOfSmsCode, sendReminderSms } from '@/server/sms/send';
+import { SMS_MONTHLY_LIMIT, debtorLinkOfSms, sendReminderSms, smsSentLately } from '@/server/sms/send';
+import { verifyDebtorToken } from '@/server/tokens';
 import { brevoSms, type OutgoingSms, type SmsTransport } from '@/server/sms/transport';
 import { ensureScenario } from '@/server/repos/scenarios';
 import { createOrg, resetDb } from '../helpers/db';
@@ -42,9 +43,9 @@ describe('SMS de relance', () => {
     expect(await sendReminderSms(now, sms)).toEqual({ sent: 0, failed: 0 });
     expect(sent[0]).toMatchObject({ to: '+33612345678', sender: 'AtelierVert' });
     const code = /\/s\/([\w-]+)$/.exec(sent[0].text)![1];
-    expect(await invoiceOfSmsCode(code, now)).toBe(id);
-    expect(await invoiceOfSmsCode(code, new Date('2027-02-01'))).toBeNull();
-    expect(await invoiceOfSmsCode('x', now)).toBeNull();
+    expect(verifyDebtorToken((await debtorLinkOfSms(code, now))!.split('/d/')[1], now)).toEqual({ invoiceId: id });
+    expect(await debtorLinkOfSms(code, new Date('2027-02-01'))).toBeNull();
+    expect(await debtorLinkOfSms('x', now)).toBeNull();
   });
   it('jamais trop tôt, trop tard, après une simple information ou une mise en demeure', async () => {
     await reminder('F-1', '2026-11-15T08:00:00Z');
@@ -81,6 +82,29 @@ describe('SMS de relance', () => {
     failure = null;
     expect(await sendReminderSms(now, sms)).toEqual({ sent: 0, failed: 0 });
     expect((await prisma.smsMessage.findFirstOrThrow()).error).toMatch(/ne sera pas renvoyé/);
+  });
+  it('issue incertaine : compte comme un SMS reçu', async () => {
+    await reminder('F-1', '2026-11-13T08:00:00Z');
+    await reminder('F-2', '2026-11-13T09:00:00Z');
+    let calls = 0;
+    await sendReminderSms(now, { async send() { calls++; throw new UncertainSendError('délai dépassé'); } });
+    expect(calls).toBe(1);
+    expect(await smsSentLately(orgId, now)).toBe(1);
+  });
+  it('échéance repoussée : pas de SMS', async () => {
+    const id = await reminder('F-1', '2026-11-13T08:00:00Z');
+    await prisma.invoice.update({ where: { id }, data: { dueDate: '2026-12-01' } });
+    await sendReminderSms(now, sms);
+    expect(sent).toEqual([]);
+  });
+  it('le lien court ne prolonge pas l’accès au-delà de 60 jours', async () => {
+    await reminder('F-1', '2026-11-13T08:00:00Z');
+    await sendReminderSms(now, sms);
+    const code = /\/s\/([\w-]+)$/.exec(sent[0].text)![1];
+    const link = (await debtorLinkOfSms(code, new Date('2027-01-10')))!;
+    const token = link.split('/d/')[1];
+    expect(verifyDebtorToken(token, new Date('2027-01-14'))).toHaveProperty('invoiceId');
+    expect(verifyDebtorToken(token, new Date('2027-01-16'))).toEqual({ error: 'EXPIRE' });
   });
   it('plafond mensuel', async () => {
     const id = await reminder('F-0', '2026-10-05T08:00:00Z', 'CONSTAT');

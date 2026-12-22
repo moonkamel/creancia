@@ -46,8 +46,8 @@ export default async function RelancesPage() {
       </p>
       </header>
       <fieldset className="readonly" disabled={!can(role, 'decider')}>
-      <ActivationForm active={!!scenario.activatedAt} since={since} hasIban={!!org.iban} />
-      <StepsForm steps={steps} />
+      <ActivationForm orgId={org.id} decide={can(role, 'decider')} active={!!scenario.activatedAt} since={since} hasIban={!!org.iban} />
+      <StepsForm orgId={org.id} steps={steps} />
       </fieldset>
     </section>
   );

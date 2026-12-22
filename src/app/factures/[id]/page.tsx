@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ChargesBreakdown } from './ChargesBreakdown';
 import { notFound } from 'next/navigation';
+import { Company } from '@/components/Company';
 import { Icon } from '@/components/Icon';
 import { Money } from '@/components/Money';
 import { Submit } from '@/components/Submit';
@@ -137,9 +138,11 @@ export default async function FacturePage({
                 <p className="muted">C&apos;est le cas si elle est inscrite au registre du commerce et des sociétés (SARL, SAS, commerçant…).</p>
                 <div className="row">
                   <form action={confirmOrganisationCommercantAction.bind(null, 'OUI')}>
+                    <Company id={organisation.id} />
                     <Submit>Oui, mon entreprise est commerçante</Submit>
                   </form>
                   <form action={confirmOrganisationCommercantAction.bind(null, 'NON')}>
+                    <Company id={organisation.id} />
                     <Submit className="secondary">Non</Submit>
                   </form>
                 </div>
@@ -255,7 +258,8 @@ export default async function FacturePage({
             </ol>
           </div>
           <p><Link href={`/clients/${view.clientId}`}>Coordonnées de {view.clientName}</Link></p>
-          {view.outstanding > 0 && <ClientSpaceLink url={debtorLink(view.id)} />}
+          {/* Ce lien permet d'agir à la place du client : il n'est pas montré en consultation seule. */}
+          {follow && view.outstanding > 0 && <ClientSpaceLink url={debtorLink(view.id)} />}
           {follow && !dispute && (
             <form action={setContestedAction.bind(null, view.id, !view.contested)}>
               <Submit className="quiet">{view.contested ? 'Lever la contestation' : 'Marquer comme contestée'}</Submit>

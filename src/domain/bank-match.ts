@@ -15,7 +15,7 @@ export interface Credit {
 }
 
 export type BankMatch =
-  /** Le virement cite la facture et le montant convient : enregistré sans question. */
+  /** Le virement cite la facture et le montant convient (exact, ou partiel avec le nom du client) : enregistré sans question. */
   | { kind: 'AUTO'; allocations: Array<{ invoiceId: string; amount: Cents }> }
   /** Il concerne peut-être ces factures : leurs relances attendent la réponse de l'entreprise. */
   | { kind: 'DEMANDER'; candidates: string[] };
@@ -55,16 +55,18 @@ export function matchCredit(c: Credit, invoices: BankInvoice[]): BankMatch | nul
     const strong = i.number.replace(/[^A-Za-z0-9]/g, '').length >= STRONG_NUMBER;
     return (strong || i.outstanding === c.amount) && cites(c.label, i.number);
   });
+  const label = new Set(words(c.label));
   if (cited.length) {
     const open = cited.filter((i) => i.outstanding > 0);
     if (!open.length) return null;
-    if (open.length === 1 && c.amount <= open[0].outstanding) return { kind: 'AUTO', allocations: [{ invoiceId: open[0].id, amount: c.amount }] };
+    // Une date du libellé peut ressembler à un numéro : un montant partiel ne suffit pas sans le nom du client.
+    const [one] = open;
+    if (open.length === 1 && (c.amount === one.outstanding || (c.amount < one.outstanding && namesClient(label, one.clientName)))) return { kind: 'AUTO', allocations: [{ invoiceId: one.id, amount: c.amount }] };
     if (open.reduce((n, i) => n + i.outstanding, 0) === c.amount) {
       return { kind: 'AUTO', allocations: open.map((i) => ({ invoiceId: i.id, amount: i.outstanding })) };
     }
     return { kind: 'DEMANDER', candidates: open.map((i) => i.id) };
   }
-  const label = new Set(words(c.label));
   const open = issued.filter((i) => i.outstanding > 0);
   const named = open.filter((i) => namesClient(label, i.clientName));
   const exact = named.filter((i) => i.outstanding === c.amount);

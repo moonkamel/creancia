@@ -35,7 +35,7 @@ async function fileToCsv(file: File): Promise<string> {
   }
 }
 
-export function Importer() {
+export function Importer({ orgId }: { orgId: string }) {
   const [text, setText] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [mapping, setMapping] = useState<Partial<Record<CsvField, number>>>({});
@@ -67,7 +67,7 @@ export function Importer() {
   function onImport(lowerPaid = false) {
     setError(null);
     startTransition(async () => {
-      const res = await runImport(text, mapping as Record<CsvField, number | undefined>, lowerPaid);
+      const res = await runImport(orgId, text, mapping as Record<CsvField, number | undefined>, lowerPaid);
       if ('error' in res) return setError(res.error);
       setSummary(res);
     });

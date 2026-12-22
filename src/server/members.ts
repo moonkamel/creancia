@@ -96,3 +96,7 @@ export async function switchCompany(userId: string, orgId: string): Promise<bool
   await prisma.user.update({ where: { id: userId }, data: { organisationId: orgId } });
   return true;
 }
+
+/** Une personne invitée peut aussi créer sa propre entreprise ; un dirigeant a déjà la sienne. */
+export const canCreateCompany = async (userId: string): Promise<boolean> =>
+  (await prisma.membership.count({ where: { userId, role: 'DIRIGEANT' } })) === 0;

@@ -1,3 +1,4 @@
+import { Company } from '@/components/Company';
 import { Submit } from '@/components/Submit';
 import { todayParis } from '@/domain/dates';
 import { ROLE_LABELS } from '@/domain/roles';
@@ -29,7 +30,7 @@ export async function Invoicing({ orgId }: { orgId: string }) {
           </ol>
         </details>
         <p className="callout">Avant de connecter, vérifiez que les règlements sont à jour dans Pennylane : une facture qui y paraît impayée sera relancée comme les autres, après l&apos;annonce de la veille.</p>
-        <SecretForm kind="facturation" />
+        <SecretForm kind="facturation" orgId={orgId} />
       </>
     );
   }
@@ -37,9 +38,9 @@ export async function Invoicing({ orgId }: { orgId: string }) {
     <>
       <p><strong>Pennylane est connecté.</strong> {link.syncedAt ? `Dernière lecture : ${when(link.syncedAt)}. ` : ''}Vos factures sont relues toutes les heures, de 7 h à 19 h.</p>
       {link.error && <p role="alert" className="error">{link.error}</p>}
-      {link.error && <SecretForm kind="facturation" />}
-      <SyncNow />
-      <form action={disconnectInvoicingAction}><Submit className="quiet">Déconnecter Pennylane</Submit></form>
+      {link.error && <SecretForm kind="facturation" orgId={orgId} />}
+      <SyncNow orgId={orgId} />
+      <form action={disconnectInvoicingAction}><Company id={orgId} /><Submit className="quiet">Déconnecter Pennylane</Submit></form>
     </>
   );
 }
@@ -50,8 +51,8 @@ export async function Bank({ orgId, notice }: { orgId: string; notice?: string }
   const connected = !!link?.connectedAt;
   return (
     <>
-      {notice === 'ok' && <p role="status">Compte bancaire connecté. Les virements reçus seront lus dans l&apos;heure.</p>}
-      {notice === 'deconnectee' && <p role="status">Compte bancaire déconnecté, vos données ont été effacées chez le prestataire.</p>}
+      {notice === 'ok' && <p role="status">Votre connexion bancaire est active. Les virements reçus sont lus toutes les heures.</p>}
+      {notice === 'deconnectee' && <p role="status">Compte bancaire déconnecté, vos données ont été effacées chez le prestataire. Les paiements déjà rattachés à vos factures restent, avec leur libellé.</p>}
       {notice === 'annulee' && <p role="alert" className="error">La connexion n&apos;est pas allée au bout. Vous pouvez recommencer.</p>}
       {notice === 'indisponible' && <p role="alert" className="error">Le service bancaire ne répond pas : réessayez dans quelques minutes.</p>}
       {connected ? (
@@ -67,12 +68,12 @@ export async function Bank({ orgId, notice }: { orgId: string; notice?: string }
           <ul className="muted small">
             <li>Lecture seule : aucun virement ne peut être fait.</li>
             <li>La connexion passe par Bridge, prestataire agréé. Vos identifiants bancaires ne nous sont jamais transmis.</li>
-            <li>Nous n&apos;enregistrons que les virements qui concernent vos factures.</li>
+            <li>Nous n&apos;enregistrons que les virements qui concernent peut-être vos factures. Si vous en écartez un, son libellé est effacé.</li>
           </ul>
         </>
       )}
-      <form action={connectBankAction}><Submit className={connected && !link.reconnectItem ? 'secondary' : undefined}>{link?.reconnectItem ? 'Autoriser de nouveau' : connected ? 'Connecter une autre banque' : 'Connecter ma banque'}</Submit></form>
-      {connected && <form action={disconnectBankAction}><Submit className="quiet">Déconnecter et effacer les données bancaires</Submit></form>}
+      <form action={connectBankAction}><Company id={orgId} /><Submit className={connected && !link.reconnectItem ? 'secondary' : undefined}>{link?.reconnectItem ? 'Autoriser de nouveau' : connected ? 'Connecter une autre banque' : 'Connecter ma banque'}</Submit></form>
+      {connected && <form action={disconnectBankAction}><Company id={orgId} /><Submit className="quiet">Déconnecter ma banque</Submit></form>}
     </>
   );
 }
@@ -88,7 +89,7 @@ export async function Sms({ org }: { org: Organisation }) {
         Il faut son numéro de mobile sur sa fiche.
       </p>
       {org.smsEnabled && <p><strong>Activés.</strong> {used} SMS sur les 30 derniers jours.</p>}
-      <form action={setSmsAction.bind(null, !org.smsEnabled)}><Submit className={org.smsEnabled ? 'secondary' : undefined}>{org.smsEnabled ? 'Désactiver les SMS' : 'Activer les SMS'}</Submit></form>
+      <form action={setSmsAction.bind(null, !org.smsEnabled)}><Company id={org.id} /><Submit className={org.smsEnabled ? 'secondary' : undefined}>{org.smsEnabled ? 'Désactiver les SMS' : 'Activer les SMS'}</Submit></form>
     </>
   );
 }
@@ -97,13 +98,13 @@ export function Letters({ org }: { org: Organisation }) {
   return org.letterKeyEnc ? (
     <>
       <p><strong>MySendingBox est connecté.</strong> Depuis une facture en retard, vous pouvez envoyer une mise en demeure en recommandé. Le prix est affiché avant chaque envoi, et rien ne part sans votre accord.</p>
-      <form action={disconnectLettersAction}><Submit className="quiet">Retirer la clé MySendingBox</Submit></form>
+      <form action={disconnectLettersAction}><Company id={org.id} /><Submit className="quiet">Retirer la clé MySendingBox</Submit></form>
     </>
   ) : (
     <>
       <p>Envoyez une mise en demeure en recommandé avec avis de réception sans vous déplacer. MySendingBox l&apos;imprime et la poste ; les preuves rejoignent le dossier de la facture.</p>
       <p className="muted small">Il vous faut un compte MySendingBox : chaque lettre y est facturée directement, en plus de Créancia. Une clé qui commence par « test_ » permet d&apos;essayer sans rien poster.</p>
-      <SecretForm kind="courrier" />
+      <SecretForm kind="courrier" orgId={org.id} />
       <p className="muted small">Sans compte, vous pouvez télécharger la lettre depuis la facture et la poster vous-même.</p>
     </>
   );
@@ -122,7 +123,7 @@ export async function Access({ orgId, userId }: { orgId: string; userId: string 
             <span className="break-anywhere">{m.user.email}{m.userId === userId && ' (vous)'}</span>
             <span className="row">
               <span className="chip">{ROLE_LABELS[m.role]}</span>
-              {m.role !== 'DIRIGEANT' && <form action={removeMemberAction.bind(null, m.userId)}><Submit className="quiet">Retirer l&apos;accès</Submit></form>}
+              {m.role !== 'DIRIGEANT' && <form action={removeMemberAction.bind(null, m.userId)}><Company id={orgId} /><Submit className="quiet">Retirer l&apos;accès</Submit></form>}
             </span>
           </li>
         ))}
@@ -138,7 +139,7 @@ export async function Access({ orgId, userId }: { orgId: string; userId: string 
       </ul>
       <details>
         <summary>Inviter un collègue ou votre comptable</summary>
-        <InviteForm />
+        <InviteForm orgId={orgId} />
       </details>
     </>
   );

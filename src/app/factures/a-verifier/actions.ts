@@ -17,6 +17,7 @@ export type DecisionState = { error: string; exists?: ExistingInvoice };
 /** Un fichier par appel : le navigateur les envoie un à un et suit chacun. */
 export async function uploadInvoiceAction(formData: FormData): Promise<UploadResult> {
   const { user, organisation } = await requireOrganisation('suivre');
+  if (formData.get('entreprise') !== organisation.id) return { error: "Vous avez changé d'entreprise dans un autre onglet : rechargez la page." };
   const file = formData.get('fichier');
   if (!(file instanceof File) || file.size === 0) return { error: 'Choisissez un fichier.' };
   try {

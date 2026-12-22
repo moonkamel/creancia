@@ -24,6 +24,6 @@ export const ROLE_LABELS: Record<MemberRole, string> = {
 export const INVITABLE_ROLES = ['COLLABORATEUR', 'COMPTABLE'] as const satisfies MemberRole[];
 
 export const ROLE_HELP: Record<(typeof INVITABLE_ROLES)[number], string> = {
-  COLLABORATEUR: 'Ajoute des factures, note les paiements, met une relance en pause. Ne modifie pas les réglages et ne valide pas les envois.',
+  COLLABORATEUR: 'Ajoute des factures, note les paiements, clôt un litige, met une relance en pause. Ne modifie pas les réglages et ne valide pas les envois.',
   COMPTABLE: 'Consulte tout et télécharge les dossiers, sans rien modifier.',
 };

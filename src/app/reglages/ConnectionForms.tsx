@@ -1,6 +1,8 @@
 'use client';
 
 import { useActionState } from 'react';
+import { Company } from '@/components/Company';
+import { useKeptForm } from '@/components/useKeptForm';
 import { INVITABLE_ROLES, ROLE_HELP, ROLE_LABELS } from '@/domain/roles';
 import { connectInvoicingAction, connectLettersAction, inviteAction, syncInvoicingAction, type FormState } from './actions';
 
@@ -17,11 +19,12 @@ const SECRETS = {
 };
 
 /** Jeton ou clé confié par l'entreprise : jamais réaffiché. */
-export function SecretForm({ kind }: { kind: keyof typeof SECRETS }) {
+export function SecretForm({ kind, orgId }: { kind: keyof typeof SECRETS; orgId: string }) {
   const s = SECRETS[kind];
   const [state, action, pending] = useActionState(s.action, initial);
   return (
     <form action={action} className="stack">
+      <Company id={orgId} />
       <div className="field">
         <label htmlFor={s.id}>{s.label}</label>
         <input id={s.id} name="token" type="password" autoComplete="off" required />
@@ -32,20 +35,22 @@ export function SecretForm({ kind }: { kind: keyof typeof SECRETS }) {
   );
 }
 
-export function SyncNow() {
+export function SyncNow({ orgId }: { orgId: string }) {
   const [state, action, pending] = useActionState(syncInvoicingAction, initial);
   return (
     <form action={action} className="stack">
+      <Company id={orgId} />
       <Feedback state={state} />
       <div><button type="submit" className="secondary" disabled={pending} aria-busy={pending}>Lire maintenant</button></div>
     </form>
   );
 }
 
-export function InviteForm() {
-  const [state, action, pending] = useActionState(inviteAction, initial);
+export function InviteForm({ orgId }: { orgId: string }) {
+  const [state, form, pending] = useKeptForm(inviteAction, initial);
   return (
-    <form action={action} className="stack">
+    <form {...form} className="stack">
+      <Company id={orgId} />
       <div className="field">
         <label htmlFor="invite-email">E-mail de la personne à inviter</label>
         <input id="invite-email" name="email" type="email" required />

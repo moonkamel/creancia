@@ -43,7 +43,9 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
           <ul className="installments">
             {t.candidates.map((c) => (
               <li key={c.id} className="row-between">
-                <span><Link href={`/factures/${c.id}`}>{c.clientName} · {c.number}</Link><br /><span className="muted small">Reste dû : <Money cents={c.outstanding} /></span></span>
+                <span><Link href={`/factures/${c.id}`}>{c.clientName} · {c.number}</Link><br /><span className="muted small">Reste dû : <Money cents={c.outstanding} /></span>
+                  {c.noted > 0 && <><br /><span className="small">Vous avez déjà noté <Money cents={c.noted} /> depuis ce virement. Si c&apos;est le même argent, ne le confirmez pas.</span></>}
+                </span>
                 {can(role, 'suivre') && (
                   <form action={confirmTransferAction.bind(null, t.id, c.id)}><Submit className="secondary">C&apos;est cette facture</Submit></form>
                 )}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useKeptForm } from '@/components/useKeptForm';
 import { displayPhone } from '@/domain/phone';
 import { saveContactAction, type ContactState } from './actions';
 
@@ -13,10 +13,10 @@ export interface ContactValues {
 }
 
 export function ContactForm({ clientId, values }: { clientId: string; values: ContactValues }) {
-  const [state, action, pending] = useActionState(saveContactAction.bind(null, clientId), { error: null } as ContactState);
+  const [state, form, pending] = useKeptForm(saveContactAction.bind(null, clientId), { error: null } as ContactState);
   const err = (field: ContactState['field']) => (state.error && state.field === field ? <p role="alert" className="error">{state.error}</p> : null);
   return (
-    <form action={action} className="stack">
+    <form {...form} className="stack">
       <div className="field">
         <label htmlFor="c-email">E-mail pour les relances</label>
         <input id="c-email" name="email" type="email" defaultValue={values.email} />
