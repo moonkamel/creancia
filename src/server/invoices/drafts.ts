@@ -105,10 +105,10 @@ interface Reading {
 
 const notRead = (readError: string): Reading => ({ read: null, readBy: null, readError });
 
-async function readDocument(draft: InvoiceDraft, reader: ReadFn | null, aiAllowed: boolean): Promise<Reading> {
-  const bytes = new Uint8Array(await readFile(draft.filePath));
+/** Lit un document : données jointes d'abord, IA ensuite. */
+export async function readBytes(bytes: Uint8Array, mimeType: string, reader: ReadFn | null, aiAllowed: boolean): Promise<Reading> {
   let text = '';
-  if (draft.mimeType === 'application/pdf') {
+  if (mimeType === 'application/pdf') {
     const content = await readPdf(bytes);
     if ('error' in content) {
       return notRead(
@@ -123,7 +123,7 @@ async function readDocument(draft: InvoiceDraft, reader: ReadFn | null, aiAllowe
   }
   if (!aiAllowed) return notRead("Document non lu : nous ne connaissons pas l'expéditeur.");
   if (!reader) return notRead("La lecture automatique n'est pas disponible : complétez les champs.");
-  const raw = await reader({ bytes, mimeType: draft.mimeType as ReadableFile['mimeType'] });
+  const raw = await reader({ bytes, mimeType: mimeType as ReadableFile['mimeType'] });
   return raw ? { read: toReadInvoice(raw, text), readBy: 'IA', readError: null } : notRead(READ_FAILED);
 }
 
@@ -142,7 +142,7 @@ export async function readDraft(draftId: string, opts: { reader: ReadFn | null; 
   try {
     // Une lecture demandée par le dirigeant est toujours tentée.
     const giveUp = draft.readAttempts > MAX_READS && !opts.allowAi;
-    result = giveUp ? notRead(READ_FAILED) : await readDocument(draft, opts.reader, draft.senderKnown || opts.allowAi === true);
+    result = giveUp ? notRead(READ_FAILED) : await readBytes(new Uint8Array(await readFile(draft.filePath)), draft.mimeType, opts.reader, draft.senderKnown || opts.allowAi === true);
   } catch (e) {
     console.error(`Lecture de la facture à vérifier ${draftId} :`, (e as Error).message);
     result = notRead(READ_FAILED);

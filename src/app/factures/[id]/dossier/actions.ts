@@ -16,15 +16,18 @@ export async function sendDossierAction(invoiceId: string, formData: FormData): 
   const { user, organisation } = await requireOrganisation();
   const own = await prisma.invoice.findFirst({ where: { id: invoiceId, organisationId: organisation.id }, select: { id: true } });
   if (!own) redirect('/');
+  const bailiffId = String(formData.get('commissaire') ?? '') || undefined;
+  // Le commissaire choisi reste affiché après une erreur.
+  const retry = (msg: string) => back(invoiceId, 'erreur', msg) + (bailiffId ? `&commissaire=${encodeURIComponent(bailiffId)}` : '');
   const unconfirmed = confirmationError(formData.get('confirm'));
-  if (unconfirmed) redirect(back(invoiceId, 'erreur', unconfirmed));
+  if (unconfirmed) redirect(retry(unconfirmed));
   let target: string;
   try {
-    const r = await sendDossier(organisation.id, invoiceId, user.email, { today: todayParis(), now: new Date() });
-    target = r.ok ? `/factures/${invoiceId}?dossier=envoye` : back(invoiceId, 'erreur', r.reasons.join(' '));
+    const r = await sendDossier(organisation.id, invoiceId, user.email, { today: todayParis(), now: new Date(), bailiffId });
+    target = r.ok ? `/factures/${invoiceId}?dossier=envoye` : retry(r.reasons.join(' '));
   } catch (e) {
     console.error('Envoi du dossier :', e);
-    target = back(invoiceId, 'erreur', dossierErrorMessage(e));
+    target = retry(dossierErrorMessage(e));
   }
   revalidatePath(`/factures/${invoiceId}`);
   revalidatePath('/');

@@ -60,3 +60,15 @@ describe('computeLateCharges', () => {
     expect(() => computeLateCharges({ ...base, asOf: '2027-01-05' })).toThrow(MissingRateError);
   });
 });
+
+describe('taux légal pas encore publié', () => {
+  const rates: RatePeriod[] = [{ start: '2027-01-01', bceRefiPct: 2.9, legalRateProPct: null }];
+  const late = { ...base, dueDate: '2027-01-10', asOf: '2027-02-09', rates };
+  it('sans clause : le taux de la BCE suffit', () => {
+    // 10 000 € × 12,90 % × 30 / 365
+    expect(computeLateCharges(late).penalties).toBe(10_603);
+  });
+  it('avec clause : plancher inconnu, donc aucun montant', () => {
+    expect(() => computeLateCharges({ ...late, contractRatePct: 15 })).toThrow(MissingRateError);
+  });
+});

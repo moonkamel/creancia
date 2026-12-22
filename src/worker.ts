@@ -5,7 +5,9 @@
 import 'dotenv/config';
 import { PgBoss } from 'pg-boss';
 import { todayParis } from '@/domain/dates';
+import { missingSemester } from '@/domain/official-rates';
 import { processIncoming, type IncomingOptions, type IncomingReport } from '@/server/invoices/inbound';
+import { getRates } from '@/server/repos/rates';
 import { runReminderTick, type TickOptions, type TickReport } from '@/server/reminders/engine';
 
 export const RELANCES_QUEUE = 'relances';
@@ -25,6 +27,8 @@ export async function registerJobs(
   await boss.work(RELANCES_QUEUE, async () => {
     const today = todayParis();
     const report = await run({ today });
+    const missing = missingSemester(await getRates(), today);
+    if (missing) console.error(`[relances] taux du semestre du ${missing} incomplets : src/domain/official-rates.ts, puis npm run db:seed`);
     console.log(`[relances] ${today}`, JSON.stringify(report));
     return report;
   });

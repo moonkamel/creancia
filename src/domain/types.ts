@@ -7,7 +7,8 @@ export type CommercantStatus = 'OUI' | 'NON' | 'A_CONFIRMER';
 export interface RatePeriod {
   start: ISODate;
   bceRefiPct: number;
-  legalRateProPct: number;
+  /** `null` : arrêté du semestre pas encore paru. */
+  legalRateProPct: number | null;
 }
 export interface PaymentEvent {
   date: ISODate;

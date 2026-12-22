@@ -15,14 +15,14 @@ export default async function DossierPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ erreur?: string }>;
+  searchParams: Promise<{ erreur?: string; commissaire?: string }>;
 }) {
   const { id } = await params;
-  const { erreur } = await searchParams;
+  const { erreur, commissaire } = await searchParams;
   const { organisation } = await requireOrganisation();
-  const preview = await getDossierPreview(organisation.id, id, todayParis());
+  const preview = await getDossierPreview(organisation.id, id, todayParis(), commissaire || undefined);
   if (!preview) notFound();
-  const { assessment, view, bailiff, entries } = preview;
+  const { assessment, view, bailiff, bailiffs, entries } = preview;
   const total = view.charges ? view.charges.totalDue : view.outstanding;
 
   return (
@@ -64,6 +64,25 @@ export default async function DossierPage({
             Aucun commissaire de justice choisi : <Link href="/reglages">choisissez-le dans les réglages</Link>.
           </p>
         )}
+        {view.routing.procedure === 'L126' && (
+          <p className="muted">
+            Pour cette procédure, il doit exercer dans le ressort de la cour d&apos;appel où se trouve votre client. Vérifiez-le avant l&apos;envoi.
+          </p>
+        )}
+        {bailiffs.some((b) => b.id !== bailiff?.id) && (
+          <details>
+            <summary>Choisir un autre commissaire pour ce dossier</summary>
+            <form method="get" className="stack">
+              <label>
+                Commissaire de justice
+                <select name="commissaire" defaultValue={bailiff?.id}>
+                  {bailiffs.map((b) => <option key={b.id} value={b.id}>{b.name}, {b.office}</option>)}
+                </select>
+              </label>
+              <div><button type="submit" className="secondary">Choisir ce commissaire</button></div>
+            </form>
+          </details>
+        )}
       </div>
 
       <div className="card stack">
@@ -72,12 +91,14 @@ export default async function DossierPage({
           {entries.map((e) => <li key={e.fileName}>{e.label} <span className="break-anywhere">({e.fileName})</span></li>)}
         </ol>
         <form method="post" action={`/factures/${id}/dossier/archive`}>
+          <input type="hidden" name="commissaire" value={bailiff?.id ?? ''} />
           <button type="submit" className="secondary">Télécharger le dossier pour le relire</button>
         </form>
       </div>
 
       {assessment.ready && bailiff && (
         <form action={sendDossierAction.bind(null, id)} className="card stack todo">
+          <input type="hidden" name="commissaire" value={bailiff.id} />
           <label className="check">
             <input type="checkbox" name="confirm" value="oui" required /> <span>J&apos;ai relu le dossier et je confirme l&apos;envoi</span>
           </label>

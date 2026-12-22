@@ -28,7 +28,7 @@ export interface LateCharges {
   totalDue: Cents;
 }
 
-function semesterStart(d: ISODate): ISODate {
+export function semesterStart(d: ISODate): ISODate {
   const month = Number(d.slice(5, 7));
   return `${d.slice(0, 4)}-${month <= 6 ? '01' : '07'}-01`;
 }
@@ -49,9 +49,9 @@ export function computeLateCharges(i: LateChargesInput): LateCharges {
     const start = semesterStart(day);
     const period = i.rates.find((r) => r.start === start);
     if (!period) throw new MissingRateError(start);
-    return i.contractRatePct === null
-      ? period.bceRefiPct + 10
-      : Math.max(i.contractRatePct, 3 * period.legalRateProPct);
+    if (i.contractRatePct === null) return period.bceRefiPct + 10;
+    if (period.legalRateProPct === null) throw new MissingRateError(start);
+    return Math.max(i.contractRatePct, 3 * period.legalRateProPct);
   };
 
   let interest = 0;

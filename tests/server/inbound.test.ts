@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/brevo/entrant/route';
 import type { ReadFn } from '@/server/ai/invoice-reader';
 import { prisma } from '@/server/db';
-import { downloadAttachment, dismissInboundProblem, ensureInboundAddress, listInboundProblems, processIncoming, renewInboundAddress } from '@/server/invoices/inbound';
+import { downloadAttachment, dismissInboundProblem, ensureInboundAddress, listInboundProblems, parseInboundPayload, processIncoming, renewInboundAddress } from '@/server/invoices/inbound';
 import type { MailTransport, OutgoingMail } from '@/server/mail/transport';
 import { createOrg, resetDb } from '../helpers/db';
 import { buildInvoicePdf, invoiceXml } from '../helpers/facture-pdf';
@@ -247,5 +247,28 @@ describe('rien ne se perd en silence', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect((await post({ items: [{ Subject: 'sans identifiant' }, mail()] })).status).toBe(200);
     expect(await prisma.inboundEmail.count()).toBe(1);
+  });
+});
+
+describe('format documenté par Brevo', () => {
+  it('l’exemple de la documentation est compris (Recipients en texte, pièces, SpamScore)', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const [m] = parseInboundPayload({
+      items: [{
+        Uuid: ['1a825d56-029b-4a41-b8e4-61670463431b'], MessageId: '<abc@mail.exemple>', InReplyTo: null,
+        From: { Name: 'Antoine', Address: 'Antoine@exemple.fr' }, To: [{ Name: 'Terry', Address: 'test@exemple.test' }],
+        Recipients: ['factures+atelier-abc123@factures.exemple.test'], Cc: [], ReplyTo: null, SentAtDate: 'Tue, 1 Sep 2020 09:53:21 +0200',
+        Subject: 'Facture', RawHtmlBody: '<p>x</p>', RawTextBody: 'x', ExtractedMarkdownMessage: 'x', ExtractedMarkdownSignature: null, SpamScore: 3.3,
+        Attachments: [{ Name: 'f.pdf', ContentType: 'application/pdf', ContentLength: 168910, ContentID: 'f_1', DownloadToken: 'def' }],
+        Headers: { 'Delivered-To': 'test@exemple.test', Received: ['a', 'b'] },
+      }],
+    });
+    expect(log).not.toHaveBeenCalled();
+    expect(m).toEqual({
+      messageId: '<abc@mail.exemple>', sender: 'antoine@exemple.fr', to: ['test@exemple.test'], subject: 'Facture',
+      recipients: ['factures+atelier-abc123@factures.exemple.test', 'test@exemple.test'],
+      attachments: [{ name: 'f.pdf', contentType: 'application/pdf', token: 'def' }],
+    });
+    log.mockRestore();
   });
 });

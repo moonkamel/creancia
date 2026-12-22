@@ -6,14 +6,15 @@ import { requireOrganisation } from '@/server/session';
 export const dynamic = 'force-dynamic';
 
 /** Archive du dossier, préparée à la volée pour que le dirigeant la relise avant l'envoi. */
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await params;
   const { user, organisation } = await requireOrganisation();
   const invoice = await prisma.invoice.findFirst({ where: { id, organisationId: organisation.id } });
   if (!invoice) return new Response('Facture introuvable.', { status: 404 });
+  const bailiffId = String((await req.formData().catch(() => null))?.get('commissaire') ?? '') || undefined;
   let zip: Buffer;
   try {
-    zip = await downloadOwnArchive(organisation.id, id, user.email, todayParis());
+    zip = await downloadOwnArchive(organisation.id, id, user.email, todayParis(), bailiffId);
   } catch (e) {
     return new Response((e as Error).message, { status: 409, headers: { 'content-type': 'text/plain; charset=utf-8' } });
   }

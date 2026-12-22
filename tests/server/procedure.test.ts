@@ -66,6 +66,26 @@ describe('envoi du dossier au commissaire de justice', () => {
     expect(await inFlight(invoice.id)).toBe(0);
   });
 
+  it("un autre commissaire peut être choisi pour ce dossier, sans changer celui de l'entreprise", async () => {
+    const { org, invoice, bailiff } = await setup();
+    const other = await prisma.bailiff.create({ data: { name: 'Maître Bêta', office: 'Étude Bêta, Lille', email: 'beta@exemple.test' } });
+    const preview = await getDossierPreview(org.id, invoice.id, TODAY, other.id);
+    expect(preview?.bailiff?.name).toBe('Maître Bêta');
+    expect(preview?.bailiffs.map((b) => b.name)).toEqual(['Maître Alpha', 'Maître Bêta']);
+    expect((await sendDossier(org.id, invoice.id, BOSS, { ...opts, bailiffId: other.id })).ok).toBe(true);
+    expect((await prisma.procedure.findFirstOrThrow()).bailiffId).toBe(other.id);
+    expect(sent.map((m) => m.to)).toContain('beta@exemple.test');
+    expect(sent.map((m) => m.to)).not.toContain(BAILIFF);
+    expect((await prisma.organisation.findUniqueOrThrow({ where: { id: org.id } })).bailiffId).toBe(bailiff.id);
+  });
+
+  it("commissaire choisi devenu inactif : refus, jamais de repli silencieux sur celui de l'entreprise", async () => {
+    const { org, invoice } = await setup();
+    const gone = await prisma.bailiff.create({ data: { name: 'Maître Gamma', office: 'Étude', email: 'gamma@exemple.test', active: false } });
+    expect((await sendDossier(org.id, invoice.id, BOSS, { ...opts, bailiffId: gone.id })).ok).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
   it('revérifie sous verrou : paiement ou litige arrivé entre-temps', async () => {
     const { org, invoice } = await setup();
     await addPayment(invoice.id, { date: '2026-11-19', amount: 1230000 }, 'MANUEL');

@@ -14,7 +14,9 @@
     "db:seed": "tsx prisma/seed.ts",
     "worker": "tsx src/worker.ts",
     "tick": "tsx scripts/tick.ts",
-    "commissaires": "tsx scripts/commissaires.ts"
+    "commissaires": "tsx scripts/commissaires.ts",
+    "verifier": "tsx scripts/verifier.ts",
+    "mesurer-lecture": "tsx scripts/mesurer-lecture.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

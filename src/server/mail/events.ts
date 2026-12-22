@@ -48,9 +48,11 @@ export async function recordMailEvent(e: MailEvent, transport?: MailTransport): 
 
 type EventMessage = NonNullable<Awaited<ReturnType<typeof findEventMessage>>>;
 
-function findEventMessage(providerId: string) {
+/** Brevo rend l'identifiant entre chevrons à l'envoi, et sans chevrons dans ses notifications. */
+function findEventMessage(messageId: string) {
+  const bare = messageId.trim().replace(/^<|>$/g, '');
   return prisma.message.findFirst({
-    where: { providerId, status: 'ENVOYE' },
+    where: { providerId: { in: [bare, `<${bare}>`] }, status: 'ENVOYE' },
     include: { invoice: { include: { client: true } } },
   });
 }

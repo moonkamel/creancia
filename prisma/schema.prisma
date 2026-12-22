@@ -214,7 +214,8 @@ model ProofPiece {
 model ReferenceRate {
   start           String @id
   bceRefiPct      Float
-  legalRateProPct Float
+  /// null : arrêté pas encore paru au Journal officiel.
+  legalRateProPct Float?
 }
 
 model AuditEvent {

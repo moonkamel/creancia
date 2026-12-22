@@ -50,6 +50,14 @@ describe('événements d’e-mail Brevo', () => {
     sent = [];
   });
 
+  it('identifiant renvoyé sans chevrons par Brevo : le message est reconnu, remis comme rejeté', async () => {
+    const { invoice } = await setup();
+    const bare = PROVIDER_ID.slice(1, -1);
+    expect(await recordMailEvent({ event: 'delivered', messageId: bare, email: 'compta@neon.fr', date: AT }, transport)).toBe('REMIS');
+    expect(await prisma.proofPiece.count({ where: { invoiceId: invoice.id, type: 'PREUVE_RECEPTION' } })).toBe(1);
+    expect(await recordMailEvent({ event: 'hard_bounce', messageId: bare, email: 'compta@neon.fr', date: AT }, transport)).toBe('REJETE');
+  });
+
   it('remise enregistrée une seule fois, et vaut preuve de réception', async () => {
     const { org, invoice, message } = await setup();
     expect((await getInvoiceView(org.id, invoice.id, '2026-11-20')).routing.procedure).toBe('L126_A_CONFIRMER');

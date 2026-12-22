@@ -1,33 +1,20 @@
-/**
- * Taux de référence utilisés pour les pénalités de retard.
- *
- * À renseigner depuis les sources officielles, jamais de mémoire :
- * - bceRefiPct : taux des opérations principales de refinancement de la BCE en vigueur
- *   au 1er janvier (semestre 1) ou au 1er juillet (semestre 2) ;
- * - legalRateProPct : taux de l'intérêt légal « autres cas » (créanciers professionnels),
- *   publié par arrêté au Journal officiel pour chaque semestre.
- */
+/** Enregistre les taux de référence de `src/domain/official-rates.ts`. À relancer après chaque mise à jour de ce fichier. */
 import 'dotenv/config';
+import { todayParis } from '../src/domain/dates';
+import { missingSemester, OFFICIAL_RATES } from '../src/domain/official-rates';
 import { prisma } from '../src/server/db';
-
-const RATES: Array<{ start: string; bceRefiPct: number | null; legalRateProPct: number | null }> = [
-  { start: '2026-01-01', bceRefiPct: null, legalRateProPct: null },
-  { start: '2026-07-01', bceRefiPct: null, legalRateProPct: null },
-];
+import { getRates } from '../src/server/repos/rates';
 
 async function main() {
-  const missing = RATES.filter((r) => r.bceRefiPct === null || r.legalRateProPct === null);
-  if (missing.length > 0) {
-    throw new Error(
-      `Taux de référence non renseignés pour : ${missing.map((r) => r.start).join(', ')}. ` +
-        'Complétez prisma/seed.ts avec les valeurs officielles (BCE et arrêté du taux de l’intérêt légal).',
-    );
+  for (const { start, bceRefiPct, legalRateProPct } of OFFICIAL_RATES) {
+    const data = { bceRefiPct, legalRateProPct };
+    // Un taux légal déjà enregistré n'est jamais effacé par une ligne encore incomplète.
+    const update = legalRateProPct === null ? { bceRefiPct } : data;
+    await prisma.referenceRate.upsert({ where: { start }, create: { start, ...data }, update });
   }
-  for (const r of RATES) {
-    const data = { bceRefiPct: r.bceRefiPct as number, legalRateProPct: r.legalRateProPct as number };
-    await prisma.referenceRate.upsert({ where: { start: r.start }, create: { start: r.start, ...data }, update: data });
-  }
-  console.log(`${RATES.length} taux de référence enregistrés.`);
+  console.log(`${OFFICIAL_RATES.length} semestres de taux enregistrés.`);
+  const missing = missingSemester(await getRates(), todayParis());
+  if (missing) console.warn(`À compléter : taux du semestre du ${missing} (src/domain/official-rates.ts).`);
 }
 
 main()

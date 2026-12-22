@@ -19,16 +19,25 @@ import { withInvoiceLock } from '@/server/lock';
 import { getTransport, type MailTransport } from '@/server/mail/transport';
 import { textToHtml } from '@/domain/compose';
 import { loadInvoiceState, outstandingOf } from '@/server/reminders/state';
+import { listActiveBailiffs } from '@/server/repos/bailiffs';
 import { dossierLink } from '@/server/tokens';
 import { buildDossier, planEntries, type DossierEntry } from './archive';
 
 const IN_FLIGHT = ['PLANIFIE', 'A_VALIDER', 'APPROUVE', 'REPORTE'] as const;
 const OPEN = { status: { notIn: CLOSED_STATUSES } };
 
-async function loadContext(orgId: string, invoiceId: string, today: ISODate) {
-  const [view, org, invoice] = await Promise.all([
+/** Le commissaire demandé pour ce dossier, sinon celui de l'entreprise ; `null` s'il n'est plus actif. */
+async function pickBailiff(orgId: string, bailiffId: string | undefined) {
+  const picked = bailiffId
+    ? await prisma.bailiff.findUnique({ where: { id: bailiffId } })
+    : (await prisma.organisation.findUniqueOrThrow({ where: { id: orgId }, include: { bailiff: true } })).bailiff;
+  return picked?.active ? picked : null;
+}
+
+async function loadContext(orgId: string, invoiceId: string, today: ISODate, bailiffId?: string) {
+  const [view, bailiff, invoice] = await Promise.all([
     getInvoiceView(orgId, invoiceId, today),
-    prisma.organisation.findUniqueOrThrow({ where: { id: orgId }, include: { bailiff: true } }),
+    pickBailiff(orgId, bailiffId),
     prisma.invoice.findFirstOrThrow({
       where: { id: invoiceId, organisationId: orgId },
       include: {
@@ -38,7 +47,6 @@ async function loadContext(orgId: string, invoiceId: string, today: ISODate) {
       },
     }),
   ]);
-  const bailiff = org.bailiff?.active ? org.bailiff : null;
   const assessment = assessDossier({
     procedure: view.routing.procedure,
     outstanding: view.outstanding,
@@ -47,13 +55,15 @@ async function loadContext(orgId: string, invoiceId: string, today: ISODate) {
     present: invoice.proofPieces.map((p) => p.type),
     bailiffChosen: !!bailiff,
   });
-  return { view, org, invoice, bailiff, assessment };
+  return { view, invoice, bailiff, assessment };
 }
 
 export interface DossierPreview {
   assessment: DossierAssessment;
   view: InvoiceView;
   bailiff: { id: string; name: string; office: string } | null;
+  /** Commissaires partenaires, pour en choisir un autre pour ce dossier. */
+  bailiffs: Array<{ id: string; name: string; office: string }>;
   entries: DossierEntry[];
   procedure: Awaited<ReturnType<typeof latestProcedure>>;
 }
@@ -66,13 +76,14 @@ const latestProcedure = (invoiceId: string) =>
   });
 
 /** Aperçu du dossier ; `null` si la facture n'appartient pas à l'entreprise (toute autre erreur remonte). */
-export async function getDossierPreview(orgId: string, invoiceId: string, today: ISODate): Promise<DossierPreview | null> {
+export async function getDossierPreview(orgId: string, invoiceId: string, today: ISODate, bailiffId?: string): Promise<DossierPreview | null> {
   if (!(await prisma.invoice.findFirst({ where: { id: invoiceId, organisationId: orgId }, select: { id: true } }))) return null;
-  const { view, invoice, bailiff, assessment } = await loadContext(orgId, invoiceId, today);
+  const { view, invoice, bailiff, assessment } = await loadContext(orgId, invoiceId, today, bailiffId);
   return {
     assessment,
     view,
     bailiff: bailiff ? { id: bailiff.id, name: bailiff.name, office: bailiff.office } : null,
+    bailiffs: (await listActiveBailiffs()).map(({ id, name, office }) => ({ id, name, office })),
     entries: planEntries(invoice.proofPieces),
     procedure: await latestProcedure(invoiceId),
   };
@@ -82,10 +93,10 @@ export type SendResult = { ok: true; procedureId: string } | { ok: false; reason
 
 /** Envoie le dossier au commissaire de justice choisi, après revérification sous le verrou de la facture. */
 export async function sendDossier(
-  orgId: string, invoiceId: string, actor: string, opts: { today: ISODate; now: Date; transport?: MailTransport },
+  orgId: string, invoiceId: string, actor: string, opts: { today: ISODate; now: Date; transport?: MailTransport; bailiffId?: string },
 ): Promise<SendResult> {
   const result = await withInvoiceLock(invoiceId, async (): Promise<SendResult> => {
-    const { view, bailiff, assessment } = await loadContext(orgId, invoiceId, opts.today);
+    const { view, bailiff, assessment } = await loadContext(orgId, invoiceId, opts.today, opts.bailiffId);
     if (!assessment.ready || !bailiff) return { ok: false, reasons: assessment.blockers };
     const { zip, summaryPdf } = await buildDossier(orgId, invoiceId, opts.today, { name: bailiff.name, office: bailiff.office });
     const dir = orgDir(orgId, 'dossiers');
@@ -231,10 +242,8 @@ export async function resendDossier(
 }
 
 /** Archive préparée à la volée pour que le dirigeant la relise avant l'envoi. */
-export async function downloadOwnArchive(orgId: string, invoiceId: string, actor: string, today: ISODate): Promise<Buffer> {
-  const org = await prisma.organisation.findUniqueOrThrow({ where: { id: orgId }, include: { bailiff: true } });
-  // Même règle que l'envoi : un commissaire désactivé n'est plus destinataire.
-  const bailiff = org.bailiff?.active ? org.bailiff : null;
+export async function downloadOwnArchive(orgId: string, invoiceId: string, actor: string, today: ISODate, bailiffId?: string): Promise<Buffer> {
+  const bailiff = await pickBailiff(orgId, bailiffId);
   const { zip } = await buildDossier(orgId, invoiceId, today, bailiff ? { name: bailiff.name, office: bailiff.office } : null);
   await recordAudit(orgId, actor, 'dossier.telecharge_dirigeant', { invoiceId });
   return zip;
