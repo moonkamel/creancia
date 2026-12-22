@@ -20,6 +20,8 @@ test('page d’accueil : le visiteur calcule son dû, sans compte, puis va vers 
   await simulator.getByLabel('Montant de la facture').fill('abc');
   await expect(simulator.getByRole('status')).toContainText('Indiquez un montant');
 
+  await expect(page.getByRole('region', { name: 'Gratuit pendant le lancement' })).toContainText(/29\s€\s*HT par mois/);
+
   await page.getByRole('link', { name: 'Commencer gratuitement' }).first().click();
   await expect(page).toHaveURL(/\/connexion$/);
 });

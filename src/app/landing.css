@@ -72,6 +72,8 @@ body:has(.lp) .container { max-width: none; padding: 0; }
 .lp-law li strong { display: block; color: #fff; font-size: 1.1875rem; margin-bottom: 6px; }
 
 .lp-price { padding-block: 80px; display: grid; gap: 34px; align-items: center; }
+.lp .lp-price .lp-amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 20px 0 14px; font-size: 1.125rem; }
+.lp-amount strong { font-size: clamp(3.25rem, 11vw, 5rem); line-height: 1; letter-spacing: -.05em; color: var(--ink); }
 .lp-price .lp-cta { margin-top: 26px; }
 .lp-price .checklist { gap: 16px; font-size: 1.125rem; font-weight: 540; }
 .lp-faq { padding-bottom: 80px; display: grid; gap: 24px; }
