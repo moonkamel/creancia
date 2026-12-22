@@ -1,5 +1,6 @@
 import Papa from 'papaparse';
 import { addDays, isValidISODate } from '@/domain/dates';
+import { invoiceDataError } from '@/domain/invoice-rules';
 import type { Cents, ISODate } from '@/domain/types';
 import { recordAudit } from '@/server/audit';
 import { prisma } from '@/server/db';
@@ -79,9 +80,6 @@ export function parseFrenchDate(s: string): ISODate {
   return iso;
 }
 
-/** 10 millions d'euros : au-delà, sûrement une erreur de colonne (et la base ne pourrait pas l'enregistrer). */
-const MAX_AMOUNT: Cents = 1_000_000_000;
-
 export function mapRows(
   csv: ParsedCsv,
   mapping: Record<CsvField, number | undefined>,
@@ -108,12 +106,8 @@ export function mapRows(
         ...(cell('clientSiren') ? { clientSiren: cell('clientSiren').replace(/\s/g, '') } : {}),
         ...(cell('clientEmail') ? { clientEmail: cell('clientEmail') } : {}),
       };
-      if (data.amountTtc <= 0) throw new Error('montant nul ou négatif');
-      if (data.amountTtc > MAX_AMOUNT) throw new Error('montant trop élevé (10 000 000 € au plus)');
-      if (data.dueDate < data.issueDate) throw new Error('échéance antérieure à la date de facture');
-      const paid = data.alreadyPaid ?? 0;
-      if (paid < 0) throw new Error('montant déjà payé négatif');
-      if (paid > data.amountTtc) throw new Error('montant déjà payé supérieur au montant de la facture (indiquez-le sans les pénalités)');
+      const error = invoiceDataError(data);
+      if (error) throw new Error(error);
       const first = seen.get(data.number);
       if (first !== undefined) throw new Error(`numéro ${data.number} déjà présent ligne ${first}`);
       seen.set(data.number, line);

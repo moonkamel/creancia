@@ -82,6 +82,12 @@ model Organisation {
   disputes               Dispute[]
   paymentPlans           PaymentPlan[]
   procedures             Procedure[]
+  /// Partie variable de l'adresse de réception des factures (factures+<alias>@…).
+  inboundAlias           String?          @unique
+  /// Dernier jour où le dirigeant a été prévenu de factures à vérifier.
+  draftsNotifiedOn       String?
+  drafts                 InvoiceDraft[]
+  inboundEmails          InboundEmail[]
 }
 
 // Tables attendues par l'adaptateur Prisma d'Auth.js, plus le lien vers l'entreprise.
@@ -147,18 +153,18 @@ model Client {
 }
 
 model Invoice {
-  id                   String        @id @default(cuid())
+  id                   String         @id @default(cuid())
   organisationId       String
-  organisation         Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  organisation         Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   clientId             String
-  client               Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client               Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
   number               String
   issueDate            String
   dueDate              String
   amountTtc            Int
-  contested            Boolean       @default(false)
-  remindersPaused      Boolean       @default(false)
-  remindersResumedPaid Int           @default(0)
+  contested            Boolean        @default(false)
+  remindersPaused      Boolean        @default(false)
+  remindersResumedPaid Int            @default(0)
   payments             Payment[]
   messages             Message[]
   proofPieces          ProofPiece[]
@@ -166,6 +172,7 @@ model Invoice {
   paymentPlans         PaymentPlan[]
   procedures           Procedure[]
   sepaHolds            SepaHold[]
+  drafts               InvoiceDraft[]
 
   @@unique([organisationId, number])
 }
@@ -395,4 +402,71 @@ model ProcedureEvent {
   note        String          @default("")
   createdAt   DateTime        @default(now())
   createdBy   String
+}
+
+enum DraftStatus {
+  RECUE
+  A_VERIFIER
+  CONFIRMEE
+  ECARTEE
+}
+
+enum DraftSource {
+  DEPOT
+  EMAIL
+}
+
+enum InboundStatus {
+  RECU
+  TRAITE
+  ECHEC
+}
+
+/// Facture à vérifier : document reçu, lu automatiquement, sans effet tant que le dirigeant ne l'a pas confirmé.
+model InvoiceDraft {
+  id                   String       @id @default(cuid())
+  organisationId       String
+  organisation         Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  status               DraftStatus  @default(RECUE)
+  source               DraftSource
+  filePath             String
+  originalName         String
+  mimeType             String
+  /// Empreinte du fichier : le même document n'est jamais traité deux fois.
+  sha256               String
+  senderEmail          String?
+  senderKnown          Boolean      @default(true)
+  suggestedClientEmail String?
+  /// FACTUR_X ou IA ; vide si rien n'a été lu.
+  readBy               String?
+  read                 Json?
+  readError            String?
+  claimedAt            DateTime?
+  invoiceId            String?
+  invoice              Invoice?     @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  createdAt            DateTime     @default(now())
+  decidedAt            DateTime?
+  decidedBy            String?
+
+  @@unique([organisationId, sha256])
+  @@index([organisationId, status])
+}
+
+/// E-mail reçu à l'adresse d'une entreprise : enregistré par le webhook, traité par le planificateur.
+model InboundEmail {
+  id             String        @id @default(cuid())
+  organisationId String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  messageId      String
+  sender         String
+  recipients     Json
+  subject        String
+  attachments    Json
+  status         InboundStatus @default(RECU)
+  attempts       Int           @default(0)
+  nextAttemptAt  DateTime      @default(now())
+  receivedAt     DateTime      @default(now())
+
+  @@unique([organisationId, messageId])
+  @@index([status, nextAttemptAt])
 }
