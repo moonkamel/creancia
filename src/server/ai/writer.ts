@@ -44,12 +44,15 @@ export async function writeBody(input: WriteInput, draft: DraftFn | null): Promi
 const SYSTEM_PROMPT =
   "Tu rédiges, en français, le texte d'accompagnement d'une relance de facture envoyée par une entreprise à un client professionnel. Reformule le modèle fourni pour l'adapter au ton demandé et au contexte, sans en changer le sens. Interdits : chiffres, montants, dates, numéros, liens, adresses e-mail, toute menace, toute mention de justice, d'huissier, de saisie, de frais ou de sanction. Pas de signature ni de formule finale, le logiciel les ajoute. 120 mots au plus.";
 
+/** Modèle commun à toutes les lectures et rédactions. */
+export const AI_MODEL = 'claude-opus-5-5';
+
 const Draft = z.object({ body: z.string() });
 
 export function claudeDraft(client: Anthropic): DraftFn {
   return async (input) => {
     const response = await client.beta.messages.parse({
-      model: 'claude-opus-5-5',
+      model: AI_MODEL,
       max_tokens: 2000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
