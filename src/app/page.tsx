@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { CSSProperties, ReactNode } from 'react';
 import { Icon, type IconName } from '@/components/Icon';
@@ -10,10 +11,23 @@ import { getDashboard, STAGE_LABELS, type InvoiceView } from '@/server/invoice-v
 import { countDrafts } from '@/server/invoices/drafts';
 import { listInboundProblems } from '@/server/invoices/inbound';
 import { getReminderDashboard } from '@/server/reminders/status';
-import { requireOrganisation } from '@/server/session';
+import { getSession, requireOrganisation } from '@/server/session';
 import { InvoiceList } from './InvoiceList';
+import { Landing } from './Landing';
 
 export const dynamic = 'force-dynamic';
+
+export function generateMetadata(): Metadata {
+  const title = 'Créancia : vos factures payées, sans y passer vos soirées';
+  const description = 'Relances automatiques en votre nom, calcul des pénalités de retard, preuves réunies et dossier prêt pour un commissaire de justice. Pour les petites entreprises.';
+  return {
+    title, description,
+    metadataBase: new URL(process.env.AUTH_URL ?? 'http://localhost:3000'),
+    alternates: { canonical: '/' },
+    openGraph: { title, description, url: '/', locale: 'fr_FR', type: 'website', images: [{ url: '/accueil/partage.png', width: 1200, height: 630 }] },
+    twitter: { card: 'summary_large_image' },
+  };
+}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
@@ -40,8 +54,9 @@ function Task({ href, icon, tone = '', title, children, testid }: { href: string
 }
 
 export default async function Home() {
-  const { organisation } = await requireOrganisation();
   const asOf = todayParis();
+  if (!(await getSession())?.user) return <Landing today={asOf} />;
+  const { organisation } = await requireOrganisation();
   const [d, r, drafts, problems] = await Promise.all([getDashboard(organisation.id, asOf), getReminderDashboard(organisation.id, asOf), countDrafts(organisation.id), listInboundProblems(organisation.id)]);
   const split = moneySplit(d.invoices);
   const others = drafts + problems.length + r.plansToReview.length + r.openDisputes.length + r.prescriptionSoon.length + r.stoppedByPartialPayment.length;

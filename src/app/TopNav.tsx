@@ -22,8 +22,16 @@ function Mark() {
 }
 
 /** Navigation de l'entreprise ; réduite à la marque sur les pages ouvertes sans compte. */
-export function TopNav() {
+export function TopNav({ signedIn }: { signedIn: boolean }) {
   const pathname = usePathname() ?? '/';
+  if (pathname === '/' && !signedIn) {
+    return (
+      <header className="lp-head">
+        <span className="brand"><Mark /> <strong>Créancia</strong></span>
+        <Link className="button" href="/connexion">Se connecter</Link>
+      </header>
+    );
+  }
   if (/^\/(d|v|k|connexion|demarrage)(\/|$)/.test(pathname)) {
     return (
       <header className="brandbar">

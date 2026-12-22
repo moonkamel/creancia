@@ -1,9 +1,13 @@
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { prisma } from '@/server/db';
 
+/** Session du visiteur, lue une seule fois par page. */
+export const getSession = cache(() => auth());
+
 export async function requireUser() {
-  const session = await auth();
+  const session = await getSession();
   const userId = session?.user?.id;
   if (!userId) redirect('/connexion');
   const user = await prisma.user.findUnique({ where: { id: userId }, include: { organisation: true } });

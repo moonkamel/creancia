@@ -11,8 +11,8 @@ export default function ConnexionPage() {
 
   return (
     <section className="card narrow stack">
-      <h1>Connexion</h1>
-      <p className="muted">Recevez un lien de connexion par e-mail. Pas de mot de passe à retenir.</p>
+      <h1>Connexion ou inscription</h1>
+      <p className="muted">Recevez un lien par e-mail, que vous ayez déjà un compte ou non. Pas de mot de passe à retenir.</p>
       <form action={envoyerLien} className="stack">
         <div className="field">
         <label htmlFor="email">Votre adresse e-mail</label>

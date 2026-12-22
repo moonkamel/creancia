@@ -1,0 +1,100 @@
+/* Page publique. Reprend les repères de globals.css. */
+body:has(.lp) .container { max-width: none; padding: 0; }
+.lp { font-size: 1.0625rem; }
+.lp-wrap { width: 100%; max-width: 1160px; margin-inline: auto; padding-inline: 20px; }
+.lp h1 { font-size: clamp(2.5rem, 8.2vw, 4.75rem); line-height: 1; letter-spacing: -.045em; font-weight: 640; }
+.lp h2 { font-size: clamp(1.75rem, 4.6vw, 2.75rem); line-height: 1.08; letter-spacing: -.035em; font-weight: 630; text-wrap: balance; }
+.lp h2 + p { margin-top: 16px; }
+.lp h3 { font-size: 1.0625rem; }
+.lp p { max-width: 60ch; text-wrap: pretty; }
+.lp-aside p, .lp-duo > div > p, .lp-price > div > p, .lp-points p { color: var(--ink-2); }
+
+.lp-head { display: flex; justify-content: space-between; align-items: center; background: var(--brand); padding: 16px max(20px, calc((100% - 1160px) / 2 + 20px)); }
+.lp-head .brand { color: #fff; }
+.lp-head rect { fill: #fff; }
+.lp-head path { stroke: var(--brand); }
+.lp-head circle { fill: var(--brand); }
+.lp-head .button { background: none; border-color: rgb(255 255 255 / .55); }
+.lp-head .button:hover { background: #fff; color: var(--brand); }
+.lp-head :focus-visible, .lp-pitch :focus-visible, .lp-law :focus-visible, .lp-end :focus-visible { outline-color: #fff; }
+
+.lp-hero { background: var(--brand); color: #fff; padding: 36px 0 56px; }
+.lp-hero-grid { display: grid; gap: 40px; align-items: center; }
+.lp-hero-grid > * { min-width: 0; }
+.lp .lp-pitch { display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
+.lp .lp-pitch p { font-size: 1.1875rem; max-width: 38ch; }
+.lp .lp-pitch p.small { font-size: .9375rem; }
+.lp-cta { min-height: 56px; padding-inline: 26px; font-size: 1.0625rem; }
+.lp-hero .lp-cta, .lp-end .lp-cta { background: #fff; color: var(--brand-strong); }
+.lp-hero .lp-cta:hover, .lp-end .lp-cta:hover { background: var(--brand-soft); }
+
+.lp-sim { background: var(--surface); color: var(--ink); border-radius: 24px; padding: 24px 20px; display: flex; flex-direction: column; gap: 18px; font-size: 1rem; box-shadow: 0 30px 60px -30px rgb(8 16 70 / .7); }
+.lp .lp-sim h2 { font-size: 1.25rem; letter-spacing: -.015em; }
+.lp-sim-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
+.lp-sim label { font-size: .9375rem; }
+.lp-euro { position: relative; }
+.lp-euro::after { content: '€'; position: absolute; right: 14px; top: 12px; color: var(--ink-2); }
+.lp-euro input { padding-right: 34px; }
+.lp-sim .lp-result { background: var(--ink); color: #fff; border-radius: 16px; padding: 18px 20px; min-height: 118px; display: flex; flex-direction: column; justify-content: center; }
+.lp-total { font-size: clamp(2.1rem, 9vw, 3.25rem); line-height: 1.15; font-weight: 620; letter-spacing: -.045em; }
+
+.lp-path { padding-block: 72px; display: grid; gap: 32px; }
+.lp-steps { list-style: none; padding: 0; position: relative; }
+.lp-steps::before { content: ''; position: absolute; left: 7px; top: 34px; bottom: 26px; width: 2px; background: #cfd3dc; }
+.lp-steps li { position: relative; padding-left: 38px; }
+.lp-steps li::before { content: ''; position: absolute; left: 0; top: 26px; width: 16px; height: 16px; border-radius: 50%; background: var(--ground); border: 3px solid #aab0bd; }
+.lp-steps li:has([open])::before { border-color: var(--brand); background: var(--brand); }
+.lp-steps li + li { border-top: 1px solid var(--line); }
+.lp-steps summary { min-height: 70px; }
+.lp-steps summary > span { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; font-weight: 400; }
+.lp-steps summary strong { font-size: 1.125rem; }
+.lp-steps .message-text { background: var(--surface); box-shadow: var(--shadow); border-radius: 4px 18px 18px; padding: 20px; margin-bottom: 22px; font-size: 1rem; }
+.lp-last { padding-block: 22px; }
+.lp-last::before { border-color: var(--ink) !important; background: var(--ink) !important; }
+
+.lp-band { background: var(--surface); padding-block: 72px; }
+.lp-duo { display: grid; gap: 40px; align-items: center; }
+.lp-duo > * { min-width: 0; }
+.lp-wrap.lp-flip { padding-block: 72px; }
+.lp-points { list-style: none; padding: 0; margin-top: 30px; display: grid; gap: 22px; }
+.lp-points li { display: flex; gap: 16px; }
+.lp-points .icon { color: var(--brand); margin-top: 1px; }
+.lp img { display: block; max-width: 100%; height: auto; }
+.lp-phone { width: 330px; margin-inline: auto; border-radius: 34px; border: 8px solid var(--ink); }
+.lp-screen { display: block; width: 100%; max-width: 420px; margin-inline: auto; overflow: hidden; border-radius: 16px; box-shadow: 0 1px 2px rgb(18 21 28 / .1), 0 30px 60px -30px rgb(18 21 28 / .4); }
+
+.lp-law { background: var(--ink); color: #fff; padding-block: 80px; }
+.lp-law h2 { max-width: 22ch; }
+.lp-law p { color: #c5cad6; }
+.lp-law ol { list-style: none; counter-reset: n; padding: 0; margin: 44px 0 36px; display: grid; gap: 28px; }
+.lp-law li { counter-increment: n; border-top: 2px solid #4f74ff; padding-top: 18px; color: #c5cad6; }
+.lp-law li::before { content: counter(n); display: block; font-size: 2.5rem; line-height: 1; font-weight: 600; color: #fff; margin-bottom: 14px; }
+.lp-law li strong { display: block; color: #fff; font-size: 1.1875rem; margin-bottom: 6px; }
+
+.lp-price { padding-block: 80px; display: grid; gap: 34px; align-items: center; }
+.lp-price .lp-cta { margin-top: 26px; }
+.lp-price .checklist { gap: 16px; font-size: 1.125rem; font-weight: 540; }
+.lp-faq { padding-bottom: 80px; display: grid; gap: 24px; }
+.lp-faq details { border-top: 1px solid #d3d6dd; }
+.lp-faq details:last-child { border-bottom: 1px solid #d3d6dd; }
+.lp-faq summary { min-height: 68px; font-size: 1.0625rem; }
+.lp-faq details p { padding-bottom: 22px; color: var(--ink-2); }
+.lp-end { background: var(--brand); color: #fff; padding-block: 80px; }
+.lp-end h2 { max-width: 18ch; }
+.lp-end p { font-size: 1.25rem; margin-bottom: 28px; }
+
+@media (min-width: 700px) { .lp-screen { max-width: none; } }
+
+@media (min-width: 900px) {
+  .lp-hero { padding: 64px 0 96px; }
+  .lp-hero-grid { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 64px; }
+  .lp-sim { padding: 32px; }
+  .lp-path { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: 72px; padding-block: 120px; align-items: start; }
+  .lp-aside { position: sticky; top: 48px; }
+  .lp-band, .lp-wrap.lp-flip, .lp-law, .lp-end { padding-block: 112px; }
+  .lp-duo { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 72px; }
+  .lp-flip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr); }
+  .lp-law ol { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+  .lp-price { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 72px; padding-block: 112px; }
+  .lp-faq { grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: 48px; padding-bottom: 120px; }
+}
