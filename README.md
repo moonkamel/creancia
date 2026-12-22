@@ -20,12 +20,23 @@ npm run db:seed          # taux de référence : à renseigner dans prisma/seed.
 npm run dev
 ```
 
+## Faire entrer les factures
+
+Trois façons, sur la page « Importer des factures » : un tableau Excel (.xlsx) ou CSV, des factures en PDF ou en photo, ou une copie par e-mail. Un PDF ou un e-mail crée une **facture à vérifier** : elle ne compte dans aucun total et n'est jamais relancée avant la confirmation du dirigeant.
+
+- **Lecture** : les données jointes aux factures électroniques (Factur-X) sont lues sans IA. Sinon l'IA lit le document et le code recoupe ses montants avec le texte du PDF ; sans `ANTHROPIC_API_KEY`, le formulaire se remplit à la main.
+- **Réception par e-mail** (facultatif) : choisir un **sous-domaine dédié**, par exemple `factures.creancia.fr`, faire pointer ses enregistrements MX vers Brevo (valeurs données dans la console Brevo) et le mettre dans `INBOUND_DOMAIN`. Ne pas toucher aux enregistrements MX du domaine principal.
+- **Webhook des e-mails entrants** : créer chez Brevo un webhook de type `inbound` (événement `inboundEmailProcessed`) vers `https://<domaine>/api/brevo/entrant`, avec l'authentification « Bearer » et le jeton `BREVO_WEBHOOK_TOKEN`. `BREVO_API_KEY` sert à télécharger les pièces.
+- **Planificateur obligatoire** : `npm run worker` traite les e-mails chaque minute. Sans lui, ils sont enregistrés mais jamais lus.
+- **À contrôler avec un premier e-mail réel** : le format envoyé par Brevo n'a pas pu être vérifié contre sa documentation. En cas d'écart, le journal affiche les noms de champs reçus ; tout est dans `parseInboundPayload` (`src/server/invoices/inbound.ts`).
+- Un document d'un expéditeur inconnu n'est pas envoyé à l'IA sans l'accord du dirigeant.
+
 ## Relances automatiques
 
 Les relances partent d'un planificateur distinct du serveur web, à lancer à côté de `npm start` (ou de `npm run dev`) :
 
 ```bash
-npm run worker   # un passage par heure, de 7 h à 19 h, heure de Paris (pg-boss, même base PostgreSQL)
+npm run worker   # relances : un passage par heure, de 7 h à 19 h, heure de Paris ; factures reçues : chaque minute (pg-boss, même base PostgreSQL)
 ```
 
 Pour déclencher un passage à la main, par exemple pour vérifier un scénario :
