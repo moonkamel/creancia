@@ -1,0 +1,4 @@
+﻿N° facture;Client;Date;Échéance;Montant TTC
+F-1001;Dupont BTP;01/09/2026;01/10/2026;4 800,00 €
+F-1002;Studio Néon;15/09/2026;15/10/2026;12 300,00
+F-1003;Assoc. Lumen;01/11/2026;01/12/2026;1 900,50

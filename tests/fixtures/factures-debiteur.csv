@@ -1,0 +1,4 @@
+﻿N° facture;Client;E-mail;Date;Échéance;Montant TTC
+F-3001;Boulangerie Soleil;compta@soleil-e2e.fr;10/10/2026;10/11/2026;900,00 €
+F-3002;Menuiserie Chêne;factures@chene-e2e.fr;10/10/2026;10/11/2026;1 500,00 €
+F-3003;Studio Prisme;paiement@prisme-e2e.fr;10/10/2026;10/11/2026;600,00 €

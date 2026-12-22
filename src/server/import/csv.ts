@@ -1,0 +1,125 @@
+import Papa from 'papaparse';
+import { addDays, isValidISODate } from '@/domain/dates';
+import { invoiceDataError } from '@/domain/invoice-rules';
+import type { Cents, ISODate } from '@/domain/types';
+import { recordAudit } from '@/server/audit';
+import { prisma } from '@/server/db';
+import { upsertInvoiceTx, type InvoiceUpsert } from '@/server/repos/invoices';
+import { FIELD_LABELS, guessMapping, REQUIRED_FIELDS, type CsvField } from './fields';
+
+export { FIELD_LABELS, guessMapping, REQUIRED_FIELDS, type CsvField };
+
+export interface ParsedCsv {
+  headers: string[];
+  rows: string[][];
+}
+
+export interface RowResult {
+  line: number;
+  ok: boolean;
+  error?: string;
+  data?: InvoiceUpsert;
+}
+
+export function parseCsv(text: string): ParsedCsv {
+  const clean = text.replace(/^\uFEFF/, '');
+  const firstLine = clean.split(/\r?\n/, 1)[0] ?? '';
+  const delimiter = (firstLine.match(/;/g)?.length ?? 0) >= (firstLine.match(/,/g)?.length ?? 0) ? ';' : ',';
+  const result = Papa.parse<string[]>(clean, { delimiter, skipEmptyLines: 'greedy' });
+  const [headers = [], ...rows] = result.data;
+  return { headers: headers.map((h) => h.trim()), rows };
+}
+
+export function parseFrenchAmount(s: string): Cents {
+  let v = s.replace(/[\s\u00a0\u202f€]/g, '');
+  if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.');
+  if (!/^-?\d+(\.\d{1,2})?$/.test(v)) throw new Error(`montant illisible « ${s} »`);
+  return Math.round(Number(v) * 100);
+}
+
+export function parseFrenchDate(s: string): ISODate {
+  const t = s.trim();
+  const fr = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
+  const iso = fr ? `${fr[3]}-${fr[2].padStart(2, '0')}-${fr[1].padStart(2, '0')}` : t;
+  if (!isValidISODate(iso)) throw new Error(`date illisible « ${s} »`);
+  return iso;
+}
+
+export function mapRows(
+  csv: ParsedCsv,
+  mapping: Record<CsvField, number | undefined>,
+  defaultTermsDays: number,
+): RowResult[] {
+  const seen = new Map<string, number>(); // numéro de facture → première ligne où il apparaît
+  return csv.rows.map((row, i) => {
+    const line = i + 2; // ligne 1 = en-têtes
+    const cell = (f: CsvField) => (mapping[f] === undefined ? '' : (row[mapping[f] as number] ?? '').trim());
+    try {
+      for (const f of REQUIRED_FIELDS) {
+        if (!cell(f)) throw new Error(`${FIELD_LABELS[f].toLowerCase()} manquant`);
+      }
+      const issueDate = parseFrenchDate(cell('issueDate'));
+      const due = cell('dueDate');
+      const data: InvoiceUpsert = {
+        number: cell('number'),
+        clientName: cell('clientName'),
+        issueDate,
+        dueDate: due ? parseFrenchDate(due) : addDays(issueDate, defaultTermsDays),
+        amountTtc: parseFrenchAmount(cell('amountTtc')),
+        // Colonne absente ou cellule vide : le fichier n'en dit rien, ce n'est pas « rien de payé ».
+        ...(cell('alreadyPaid') ? { alreadyPaid: parseFrenchAmount(cell('alreadyPaid')) } : {}),
+        ...(cell('clientSiren') ? { clientSiren: cell('clientSiren').replace(/\s/g, '') } : {}),
+        ...(cell('clientEmail') ? { clientEmail: cell('clientEmail') } : {}),
+      };
+      const error = invoiceDataError(data);
+      if (error) throw new Error(error);
+      const first = seen.get(data.number);
+      if (first !== undefined) throw new Error(`numéro ${data.number} déjà présent ligne ${first}`);
+      seen.set(data.number, line);
+      return { line, ok: true, data };
+    } catch (e) {
+      return { line, ok: false, error: `ligne ${line} : ${(e as Error).message}` };
+    }
+  });
+}
+
+export interface ImportCounts {
+  created: number;
+  updated: number;
+  rejected: number;
+  /** Factures dont le fichier annonce moins de paiements que Créancia : montants conservés, à confirmer. */
+  keptPaid: { number: string; recorded: Cents; file: Cents }[];
+}
+
+export async function importInvoices(
+  orgId: string,
+  rows: RowResult[],
+  lowerPaid = false,
+): Promise<ImportCounts> {
+  const counts: ImportCounts = { created: 0, updated: 0, rejected: 0, keptPaid: [] };
+  const valid = rows.filter((r) => r.ok && r.data);
+  counts.rejected = rows.length - valid.length;
+  // Tout ou rien : une erreur en cours de route n'en laisse aucune partie en base.
+  await prisma.$transaction(
+    async (tx) => {
+      for (const row of valid) {
+        const { created, keptPaid } = await upsertInvoiceTx(tx, orgId, row.data!, undefined, lowerPaid);
+        if (keptPaid) counts.keptPaid.push({ number: row.data!.number, ...keptPaid });
+        if (created) counts.created++;
+        else counts.updated++;
+      }
+    },
+    { timeout: 120_000, maxWait: 10_000 },
+  );
+  return counts;
+}
+
+export async function importAndAudit(orgId: string, actor: string, rows: RowResult[], lowerPaid = false) {
+  const counts = await importInvoices(orgId, rows, lowerPaid);
+  await recordAudit(orgId, actor, 'IMPORT_CSV', {
+    ...counts,
+    baissesConfirmees: lowerPaid,
+    errors: rows.filter((r) => !r.ok).map((r) => r.error),
+  });
+  return counts;
+}

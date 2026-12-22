@@ -1,0 +1,665 @@
+generator client {
+  provider        = "prisma-client"
+  previewFeatures = ["partialIndexes"]
+  output          = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CommercantStatus {
+  OUI
+  NON
+  A_CONFIRMER
+}
+
+enum ProofType {
+  FACTURE
+  BON_COMMANDE
+  CGV
+  PREUVE_LIVRAISON
+  PREUVE_RECEPTION
+  RELANCE
+  MISE_EN_DEMEURE
+  AUTRE
+}
+
+enum StepKind {
+  RAPPEL
+  CONSTAT
+  RELANCE
+  RELANCE_FERME
+  MISE_EN_DEMEURE
+}
+
+enum MessageStatus {
+  PLANIFIE
+  A_VALIDER
+  APPROUVE
+  REPORTE
+  ENVOI_EN_COURS
+  ENVOYE
+  ANNULE
+  ECHEC
+}
+
+enum Tone {
+  CORDIAL
+  NEUTRE
+  FERME
+}
+
+model Organisation {
+  id                     String            @id @default(cuid())
+  siren                  String            @unique
+  name                   String
+  address                String            @default("")
+  legalCategory          String            @default("")
+  commercant             CommercantStatus  @default(A_CONFIRMER)
+  paymentTermsDays       Int               @default(30)
+  contractRatePct        Float?
+  tone                   Tone              @default(CORDIAL)
+  iban                   String?
+  bic                    String?
+  signature              String            @default("")
+  replyToEmail           String?
+  approvalThresholdCents Int               @default(500000)
+  stripeAccountId        String?           @unique
+  stripeChargesEnabled   Boolean           @default(false)
+  stripeSyncedAt         DateTime?
+  stripeSyncAlertedOn    String?
+  planMaxInstallments    Int               @default(3)
+  bailiffId              String?
+  bailiff                Bailiff?          @relation(fields: [bailiffId], references: [id], onDelete: SetNull)
+  createdAt              DateTime          @default(now())
+  /// Utilisateurs dont c'est l'entreprise affichée ; les droits sont dans `members`.
+  users                  User[]
+  members                Membership[]
+  invitations            Invitation[]
+  clients                Client[]
+  invoices               Invoice[]
+  auditEvents            AuditEvent[]
+  scenario               Scenario?
+  messages               Message[]
+  disputes               Dispute[]
+  paymentPlans           PaymentPlan[]
+  procedures             Procedure[]
+  /// Partie variable de l'adresse de réception des factures (factures+<alias>@…).
+  inboundAlias           String?           @unique
+  /// Dernier jour où le dirigeant a été prévenu de factures à vérifier.
+  draftsNotifiedOn       String?
+  drafts                 InvoiceDraft[]
+  inboundEmails          InboundEmail[]
+  invoicingLink          InvoicingLink?
+  bankLink               BankLink?
+  bankTransactions       BankTransaction[]
+  /// SMS envoyés en complément des relances par e-mail, sur demande du dirigeant.
+  smsEnabled             Boolean           @default(false)
+  smsMessages            SmsMessage[]
+  /// Clé MySendingBox de l'entreprise, chiffrée : les recommandés sont facturés sur son propre compte.
+  letterKeyEnc           String?
+  letters                Letter[]
+}
+
+/// DIRIGEANT : tout. COLLABORATEUR : suit les factures, sans les réglages ni les décisions. COMPTABLE : lecture seule.
+enum MemberRole {
+  DIRIGEANT
+  COLLABORATEUR
+  COMPTABLE
+}
+
+/// Droit d'une personne sur une entreprise ; une personne peut en suivre plusieurs.
+model Membership {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           MemberRole   @default(DIRIGEANT)
+  createdAt      DateTime     @default(now())
+
+  @@unique([organisationId, userId])
+  @@index([userId])
+}
+
+model Invitation {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  email          String
+  role           MemberRole
+  /// Empreinte du jeton : le lien lui-même n'est jamais enregistré.
+  tokenHash      String       @unique
+  expiresAt      DateTime
+  createdAt      DateTime     @default(now())
+  createdBy      String
+  acceptedAt     DateTime?
+
+  @@index([organisationId])
+}
+
+// Tables attendues par l'adaptateur Prisma d'Auth.js, plus le lien vers l'entreprise.
+model User {
+  id             String        @id @default(cuid())
+  name           String?
+  email          String        @unique
+  emailVerified  DateTime?
+  image          String?
+  createdAt      DateTime      @default(now())
+  organisationId String?
+  /// Entreprise affichée en ce moment ; ne donne aucun droit (voir Membership).
+  organisation   Organisation? @relation(fields: [organisationId], references: [id], onDelete: SetNull)
+  memberships    Membership[]
+  accounts       Account[]
+  sessions       Session[]
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+model Client {
+  id                             String           @id @default(cuid())
+  organisationId                 String
+  organisation                   Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  siren                          String?
+  name                           String
+  email                          String?
+  /// Mobile au format international (+336…), pour les SMS.
+  phone                          String?
+  street                         String           @default("")
+  postalCode                     String           @default("")
+  city                           String           @default("")
+  commercant                     CommercantStatus @default(A_CONFIRMER)
+  collectiveProcedurePublishedAt String?
+  bodaccCheckedAt                DateTime?
+  invoices                       Invoice[]
+
+  @@unique([organisationId, name])
+}
+
+model Invoice {
+  id                   String            @id @default(cuid())
+  organisationId       String
+  organisation         Organisation      @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  clientId             String
+  client               Client            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  number               String
+  issueDate            String
+  dueDate              String
+  amountTtc            Int
+  contested            Boolean           @default(false)
+  remindersPaused      Boolean           @default(false)
+  remindersResumedPaid Int               @default(0)
+  payments             Payment[]
+  messages             Message[]
+  proofPieces          ProofPiece[]
+  disputes             Dispute[]
+  paymentPlans         PaymentPlan[]
+  procedures           Procedure[]
+  sepaHolds            SepaHold[]
+  drafts               InvoiceDraft[]
+  /// Identifiant chez le logiciel de facturation connecté, et total réglé qu'il annonçait à la dernière lecture.
+  externalRef          String?
+  externalPaid         Int               @default(0)
+  bankTransactions     BankTransaction[] @relation("candidats")
+  smsMessages          SmsMessage[]
+  letters              Letter[]
+
+  @@unique([organisationId, number])
+  @@unique([organisationId, externalRef])
+}
+
+/// Prélèvement SEPA validé par le client, en attente de la réponse de sa banque : pas de relance entre-temps.
+model SepaHold {
+  /// Identifiant de la session Checkout Stripe.
+  sessionId String   @id
+  invoiceId String
+  invoice   Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([invoiceId])
+}
+
+model Payment {
+  id                String           @id @default(cuid())
+  invoiceId         String
+  invoice           Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  date              String
+  amount            Int
+  /// MANUEL, IMPORT, STRIPE, FACTURATION, AVOIR ou BANQUE.
+  source            String
+  externalId        String?          @unique
+  recordedAt        DateTime         @default(now())
+  bankTransactionId String?
+  bankTransaction   BankTransaction? @relation(fields: [bankTransactionId], references: [id], onDelete: SetNull)
+}
+
+/// Logiciel de facturation connecté en lecture seule.
+model InvoicingLink {
+  organisationId String       @id
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  provider       String       @default("PENNYLANE")
+  /// Jeton d'accès chiffré (voir src/server/secrets.ts).
+  tokenEnc       String
+  connectedAt    DateTime     @default(now())
+  /// Dernière lecture complète réussie.
+  syncedAt       DateTime?
+  alertedOn      String?
+  error          String?
+}
+
+/// Compte bancaire connecté en lecture seule, par un prestataire agréé.
+model BankLink {
+  organisationId String       @id
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  /// Identifiant de l'entreprise chez le prestataire.
+  providerUserId String
+  /// Vide tant que la connexion à la banque n'est pas allée au bout.
+  connectedAt    DateTime?
+  syncedAt       DateTime?
+  alertedOn      String?
+  /// La banque demande une nouvelle autorisation : connexion à refaire.
+  reconnectItem  String?
+  error          String?
+}
+
+enum BankTransactionStatus {
+  RATTACHE
+  A_CONFIRMER
+  IGNORE
+}
+
+/// Virement reçu qui concerne une facture suivie. Les autres mouvements du compte ne sont jamais enregistrés.
+model BankTransaction {
+  id             String                @id @default(cuid())
+  organisationId String
+  organisation   Organisation          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  externalId     String
+  date           String
+  amount         Int
+  label          String
+  status         BankTransactionStatus
+  /// Factures peut-être payées par ce virement : leurs relances attendent la réponse du dirigeant.
+  candidates     Invoice[]             @relation("candidats")
+  payments       Payment[]
+  createdAt      DateTime              @default(now())
+  decidedAt      DateTime?
+  decidedBy      String?
+
+  @@unique([organisationId, externalId])
+  @@index([organisationId, status])
+}
+
+enum SmsStatus {
+  ENVOI_EN_COURS
+  ENVOYE
+  ECHEC
+}
+
+/// SMS qui complète une relance par e-mail : un au plus par relance.
+model SmsMessage {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId      String
+  invoice        Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  messageId      String       @unique
+  message        Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  phone          String
+  text           String
+  /// Code du lien court /s/<code> vers l'espace du client.
+  code           String       @unique
+  status         SmsStatus    @default(ENVOI_EN_COURS)
+  providerId     String?
+  error          String?
+  createdAt      DateTime     @default(now())
+  sentAt         DateTime?
+
+  @@index([organisationId, createdAt])
+}
+
+enum LetterStatus {
+  ENVOI_EN_COURS
+  TRANSMIS
+  DEPOSE
+  DISTRIBUE
+  RETOURNE
+  ECHEC
+}
+
+/// Mise en demeure par lettre recommandée avec avis de réception, commandée par le dirigeant.
+model Letter {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId      String
+  invoice        Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  status         LetterStatus @default(ENVOI_EN_COURS)
+  /// Clé d'essai du prestataire : rien n'est posté.
+  test           Boolean      @default(false)
+  recipient      String
+  pdfPath        String
+  /// Montant réclamé dans la lettre.
+  claimed        Int
+  providerId     String?      @unique
+  trackingNumber String?
+  filingProof    Boolean      @default(false)
+  receiptProof   Boolean      @default(false)
+  error          String?
+  createdAt      DateTime     @default(now())
+  createdBy      String
+  sentAt         DateTime?
+  closedAt       DateTime?
+  checkedAt      DateTime?
+
+  @@index([invoiceId])
+}
+
+model ProofPiece {
+  id           String    @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  type         ProofType
+  filePath     String
+  originalName String
+  source       String
+  createdAt    DateTime  @default(now())
+  disputeId    String?
+  dispute      Dispute?  @relation(fields: [disputeId], references: [id], onDelete: SetNull)
+}
+
+model ReferenceRate {
+  start           String @id
+  bceRefiPct      Float
+  /// null : arrêté pas encore paru au Journal officiel.
+  legalRateProPct Float?
+}
+
+model AuditEvent {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  actor          String
+  action         String
+  payload        Json
+  createdAt      DateTime     @default(now())
+}
+
+model Scenario {
+  id             String         @id @default(cuid())
+  organisationId String         @unique
+  organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  activatedAt    DateTime?
+  steps          ScenarioStep[]
+}
+
+model ScenarioStep {
+  id              String    @id @default(cuid())
+  scenarioId      String
+  scenario        Scenario  @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  kind            StepKind
+  offsetDays      Int
+  enabled         Boolean   @default(true)
+  subjectTemplate String
+  bodyTemplate    String
+  messages        Message[]
+
+  @@unique([scenarioId, kind])
+}
+
+model Message {
+  id                  String        @id @default(cuid())
+  organisationId      String
+  organisation        Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId           String
+  invoice             Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  stepId              String
+  step                ScenarioStep  @relation(fields: [stepId], references: [id])
+  kind                StepKind
+  status              MessageStatus
+  subject             String
+  body                String
+  text                String        @default("")
+  html                String        @default("")
+  aiUsed              Boolean
+  requiresApproval    Boolean
+  plannedFor          String
+  noticeDate          String?
+  approvalRequestedAt DateTime?
+  decidedAt           DateTime?
+  decidedBy           String?
+  sentAt              DateTime?
+  claimedAt           DateTime?
+  attempts            Int           @default(0)
+  providerId          String?
+  cancelReason        String?
+  deliveredAt         DateTime?
+  bouncedAt           DateTime?
+  error               String?
+  createdAt           DateTime      @default(now())
+  sms                 SmsMessage?
+
+  @@unique([invoiceId, stepId])
+}
+
+enum DisputeReason {
+  NON_LIVRE
+  NON_CONFORME
+  DEJA_PAYE
+  MONTANT_ERRONE
+  AUTRE
+}
+
+enum DisputeStatus {
+  OUVERT
+  RESOLU
+}
+
+model Dispute {
+  id             String        @id @default(cuid())
+  organisationId String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId      String
+  invoice        Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  reason         DisputeReason
+  comment        String        @default("")
+  status         DisputeStatus @default(OUVERT)
+  createdAt      DateTime      @default(now())
+  resolvedAt     DateTime?
+  resolvedBy     String?
+  pieces         ProofPiece[]
+}
+
+enum PlanStatus {
+  EN_ATTENTE
+  ACCEPTE
+  REFUSE
+  ROMPU
+  TERMINE
+}
+
+model PaymentPlan {
+  id             String        @id @default(cuid())
+  organisationId String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId      String
+  invoice        Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  status         PlanStatus
+  total          Int
+  /// Pénalités et indemnité déjà réclamées, laissées hors de l'échéancier (centimes).
+  chargesLeftOut Int           @default(0)
+  paidAtStart    Int
+  proposedAt     DateTime      @default(now())
+  decidedAt      DateTime?
+  decidedBy      String?
+  installments   Installment[]
+}
+
+model Installment {
+  id      String      @id @default(cuid())
+  planId  String
+  plan    PaymentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  rank    Int
+  dueDate String
+  amount  Int
+
+  @@unique([planId, rank])
+}
+
+// Commissaires de justice partenaires : liste gérée par Créancia (script `npm run commissaires`).
+model Bailiff {
+  id            String         @id @default(cuid())
+  name          String
+  office        String
+  email         String         @unique
+  phone         String         @default("")
+  address       String         @default("")
+  active        Boolean        @default(true)
+  organisations Organisation[]
+  procedures    Procedure[]
+}
+
+enum ProcedureStatus {
+  ENVOYEE
+  COMMANDEMENT_SIGNIFIE
+  NON_CONTESTATION
+  TITRE_OBTENU
+  SAISIE
+  REGLEE
+  ABANDONNEE
+}
+
+model Procedure {
+  id              String           @id @default(cuid())
+  organisationId  String
+  organisation    Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invoiceId       String
+  invoice         Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  type            String
+  bailiffId       String
+  bailiff         Bailiff          @relation(fields: [bailiffId], references: [id])
+  status          ProcedureStatus
+  archivePath     String
+  summaryPath     String
+  sentAt          DateTime
+  sentBy          String
+  /// Dernier envoi réussi de l'e-mail au commissaire (vide : à renvoyer).
+  bailiffMailedAt DateTime?
+  closedAt        DateTime?
+  events          ProcedureEvent[]
+
+  /// Une seule procédure ouverte par facture (le verrou de l'envoi le garantit déjà ; la base en est le filet).
+  @@unique([invoiceId], where: raw("(status <> ALL (ARRAY['REGLEE'::\"ProcedureStatus\", 'ABANDONNEE'::\"ProcedureStatus\"]))"), map: "Procedure_invoiceId_open_key")
+}
+
+model ProcedureEvent {
+  id          String          @id @default(cuid())
+  procedureId String
+  procedure   Procedure       @relation(fields: [procedureId], references: [id], onDelete: Cascade)
+  status      ProcedureStatus
+  date        String
+  note        String          @default("")
+  createdAt   DateTime        @default(now())
+  createdBy   String
+}
+
+enum DraftStatus {
+  RECUE
+  A_VERIFIER
+  CONFIRMEE
+  ECARTEE
+}
+
+enum DraftSource {
+  DEPOT
+  EMAIL
+}
+
+enum InboundStatus {
+  RECU
+  TRAITE
+  ECHEC
+}
+
+/// Facture à vérifier : document reçu, lu automatiquement, sans effet tant que le dirigeant ne l'a pas confirmé.
+model InvoiceDraft {
+  id                   String       @id @default(cuid())
+  organisationId       String
+  organisation         Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  status               DraftStatus  @default(RECUE)
+  source               DraftSource
+  filePath             String
+  originalName         String
+  mimeType             String
+  /// Empreinte du fichier : le même document n'est jamais traité deux fois.
+  sha256               String
+  senderEmail          String?
+  senderKnown          Boolean      @default(true)
+  suggestedClientEmail String?
+  /// FACTUR_X ou IA ; vide si rien n'a été lu.
+  readBy               String?
+  read                 Json?
+  readError            String?
+  claimedAt            DateTime?
+  /// Lectures commencées : au-delà de deux, le document est complété à la main.
+  readAttempts         Int          @default(0)
+  invoiceId            String?
+  invoice              Invoice?     @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  createdAt            DateTime     @default(now())
+  decidedAt            DateTime?
+  decidedBy            String?
+
+  @@unique([organisationId, sha256])
+  @@index([organisationId, status])
+}
+
+/// E-mail reçu à l'adresse d'une entreprise : enregistré par le webhook, traité par le planificateur.
+model InboundEmail {
+  id             String        @id @default(cuid())
+  organisationId String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  messageId      String
+  sender         String
+  recipients     Json
+  subject        String
+  attachments    Json
+  status         InboundStatus @default(RECU)
+  attempts       Int           @default(0)
+  /// Ce que le dirigeant doit savoir (échec, pièces refusées) ; vidé quand il en a pris note.
+  problem        String?
+  nextAttemptAt  DateTime      @default(now())
+  receivedAt     DateTime      @default(now())
+
+  @@unique([organisationId, messageId])
+  @@index([status, nextAttemptAt])
+}

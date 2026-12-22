@@ -1,0 +1,33 @@
+{
+  "total_count": 3,
+  "results": [
+    {
+      "id": "A202601900123",
+      "publicationavis": "A",
+      "parution": "20260190",
+      "dateparution": "2026-10-02",
+      "numeroannonce": 123,
+      "typeavis": "annonce",
+      "familleavis": "collective",
+      "familleavis_lib": "Procédures collectives",
+      "registre": ["552 100 554", "552100554"],
+      "commercant": "STUDIO NEON",
+      "tribunal": "TRIBUNAL DE COMMERCE DE LYON",
+      "jugement": "{\"type\": \"initial\", \"famille\": \"Jugement d'ouverture\", \"nature\": \"Jugement d'ouverture d'une procédure de redressement judiciaire\", \"date\": \"2026-09-28\", \"complementJugement\": \"Mandataire judiciaire : Maître Exemple.\"}"
+    },
+    {
+      "id": "A202401500077",
+      "dateparution": "2024-08-01",
+      "familleavis": "collective",
+      "registre": ["552100554"],
+      "jugement": "{\"famille\": \"Jugement d'ouverture\", \"nature\": \"Jugement d'ouverture d'une procédure de sauvegarde\"}"
+    },
+    {
+      "id": "illisible",
+      "dateparution": "2025-01-01",
+      "familleavis": "collective",
+      "registre": ["552100554"],
+      "jugement": "{pas du json"
+    }
+  ]
+}
